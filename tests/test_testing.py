@@ -262,7 +262,7 @@ def test_a_released_result_can_be_amended_and_verified_again(database: Database)
     assert amended.status == "amended"
     assert amended.value == "7.6"
     assert amended.verified_by is None
-    assert results.verify_result(actor="nour", result_id=result.id).status == "verified"
+    assert results.verify_result(actor="hala", result_id=result.id).status == "verified"
 
 
 def test_an_ordered_test_can_be_cancelled(database: Database) -> None:
@@ -358,7 +358,7 @@ def test_a_re_released_amended_result_keeps_the_test_released(database: Database
     results.amend_result(
         actor="nour", result_id=result.id, value="7.6", comment="transcription slip"
     )
-    results.verify_result(actor="nour", result_id=result.id)
+    results.verify_result(actor="hala", result_id=result.id)
 
     again = results.release_result(actor="nour", result_id=result.id)
 
@@ -509,7 +509,7 @@ def test_an_amended_result_leaves_the_certificate_until_it_is_released_again(
     assert sample_certificate(database, sample_code="NW-0001")["results"] == []
     assert evaluate_sample(database, sample_id) == []
 
-    results.verify_result(actor="nour", result_id=result_id)
+    results.verify_result(actor="hala", result_id=result_id)
     assert sample_certificate(database, sample_code="NW-0001")["results"] == []
 
     results.release_result(actor="nour", result_id=result_id)

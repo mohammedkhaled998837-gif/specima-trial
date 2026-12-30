@@ -15,6 +15,7 @@ so a package that cannot be installed from scratch fails before it is tagged.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -59,7 +60,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         print(f"creating {environment}", flush=True)
         subprocess.run([sys.executable, "-m", "venv", str(environment)], check=True)
-        python = environment / "bin" / "python"
+        on_windows = os.name == "nt"
+        python = environment / ("Scripts/python.exe" if on_windows else "bin/python")
         print(f"installing {install_target()}", flush=True)
         subprocess.run(
             [str(python), "-m", "pip", "install", "--quiet", install_target()], check=True
