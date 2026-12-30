@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from billing_setup import seed_release
 from specima.cli.main import main
 from specima.clock import FixedClock, format_instant
 from specima.ids import new_id
@@ -76,6 +77,7 @@ def _seed(database: Database) -> None:
         """,
         (TEST, SAMPLE, METHOD_ANALYTE),
     )
+    seed_release(database, TEST)
 
 
 @pytest.fixture

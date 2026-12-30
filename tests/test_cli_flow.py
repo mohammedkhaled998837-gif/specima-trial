@@ -146,10 +146,13 @@ def test_the_bench_flow_through_the_cli(runner: CliRunner, tmp_path: Path) -> No
     assert json.loads(control.stdout)["verdict"] == "pass"
     assert _run(runner, db_path, "run", "complete", run_id).exit_code == 0
 
-    entered = _run(runner, db_path, "--json", "result", "enter", test_id, "--value", "7.4")
+    entered = _run(
+        runner, db_path, "--actor", "hala", "--json", "result", "enter", test_id, "--value", "7.4"
+    )
     assert entered.exit_code == 0, entered.output
     result_id = json.loads(entered.stdout)["id"]
-    assert _run(runner, db_path, "result", "verify", result_id).exit_code == 0
+    assert _run(runner, db_path, "--actor", "hala", "result", "verify", result_id).exit_code == 1
+    assert _run(runner, db_path, "--actor", "nour", "result", "verify", result_id).exit_code == 0
     released = _run(runner, db_path, "--json", "result", "release", result_id)
     assert released.exit_code == 0, released.output
     assert json.loads(released.stdout)["status"] == "released"

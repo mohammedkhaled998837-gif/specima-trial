@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from billing_setup import seed_release
 from specima.cli.main import main
 from specima.clock import FixedClock, format_instant
 from specima.ids import new_id
@@ -81,6 +82,7 @@ def _seed_released_test(db_path: Path) -> None:
         """,
         (_identifier("tst", b"\x06"), _identifier("smp", b"\x05"), _identifier("mta", b"\x04")),
     )
+    seed_release(database, _identifier("tst", b"\x06"))
     database.close()
 
 

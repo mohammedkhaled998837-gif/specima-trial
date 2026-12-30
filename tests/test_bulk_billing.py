@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 import lab_setup
+from billing_setup import seed_release
 from specima.clock import FixedClock, format_instant
 from specima.errors import InputError
 from specima.ids import new_id
@@ -54,6 +55,7 @@ def _released_test(database: Database, *, client_id: str, code: str) -> None:
         """,
         (test, sample, lab_setup.METHOD_ANALYTE),
     )
+    seed_release(database, test)
 
 
 def _seed_northline(database: Database) -> None:

@@ -147,12 +147,15 @@ class ResultRepository(Repository):
         result = self.get_result(result_id)
         action = "reverify" if result.status == "amended" else "verify"
         new_status = advance("result", result.status, action)
+        verifier = require_text(actor, "actor")
+        if verifier.casefold() == self._value_author(result).strip().casefold():
+            raise RuleViolation("a different person must verify the result", result_id=result_id)
         self.database.execute(
             "UPDATE results SET status = ?, verified_at = ?, verified_by = ? WHERE id = ?",
             (
                 new_status,
                 self.database.now_text(),
-                require_text(actor, "actor"),
+                verifier,
                 result_id,
             ),
         )
@@ -160,6 +163,15 @@ class ResultRepository(Repository):
             actor=actor, action="result.verify", entity_type="result", entity_id=result_id
         )
         return self.get_result(result_id)
+
+    def _value_author(self, result: Result) -> str:
+        """Who wrote the value being verified: the last correction, or the first entry."""
+        row = self.database.query_one(
+            "SELECT actor FROM audit_entries WHERE entity_type = 'result' AND entity_id = ? "
+            "AND action = 'result.amend' ORDER BY rowid DESC LIMIT 1",
+            (result.id,),
+        )
+        return result.entered_by if row is None else str(row["actor"])
 
     def release_result(self, *, actor: str, result_id: str) -> Result:
         result = self.get_result(result_id)

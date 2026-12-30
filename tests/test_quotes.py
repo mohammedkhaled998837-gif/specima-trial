@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from billing_setup import seed_release
 from specima.clock import FixedClock, format_instant
 from specima.errors import InputError, RuleViolation, StateError
 from specima.ids import new_id
@@ -343,6 +344,8 @@ def test_a_quote_ordered_and_released_is_invoiced_at_the_quoted_price(database: 
         price_cents=9000,
     )
     database.execute("UPDATE sample_tests SET status = 'released'")
+    test_id = database.scalar("SELECT id FROM sample_tests WHERE sample_id = ?", (sample_id,))
+    seed_release(database, str(test_id))
     invoice = BillingRepository(database).build_invoice(
         actor="nour",
         client_id=CLIENT,

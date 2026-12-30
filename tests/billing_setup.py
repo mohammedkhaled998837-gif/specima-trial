@@ -29,6 +29,28 @@ METHOD_ANALYTE = new_id("mta", clock=CLOCK, random_source=lambda n: b"\x05" * n)
 TEST = new_id("tst", clock=CLOCK, random_source=lambda n: b"\x06" * n)
 
 
+def seed_release(database: Database, test_id: str) -> None:
+    """Give a synthetic March test the result and release event the bench writes."""
+    result_id = new_id("res", clock=database.clock)
+    database.execute(
+        """
+        INSERT INTO results (
+            id, sample_test_id, value, qualifier, entered_at, entered_by,
+            verified_at, verified_by, status
+        ) VALUES (?, ?, '7.4', 'none', '2026-03-14T08:00:00Z', 'hala',
+                  '2026-03-14T09:00:00Z', 'nour', 'released')
+        """,
+        (result_id, test_id),
+    )
+    database.execute(
+        """
+        INSERT INTO audit_entries (id, at, actor, action, entity_type, entity_id)
+        VALUES (?, '2026-03-14T10:00:00Z', 'nour', 'result.release', 'result', ?)
+        """,
+        (new_id("aud", clock=database.clock), result_id),
+    )
+
+
 def _seed(database: Database) -> None:
     now = format_instant(START)
     database.execute(
@@ -78,6 +100,7 @@ def _seed(database: Database) -> None:
         """,
         (TEST, SAMPLE, METHOD_ANALYTE),
     )
+    seed_release(database, TEST)
 
 
 def _seed_second_test(database: Database) -> None:
@@ -101,6 +124,7 @@ def _seed_second_test(database: Database) -> None:
         """,
         (test, sample, METHOD_ANALYTE),
     )
+    seed_release(database, test)
 
 
 def _issued_invoice(database: Database) -> Invoice:

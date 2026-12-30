@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from billing_setup import seed_release
 from specima.clock import FixedClock, format_instant
 from specima.errors import RuleViolation
 from specima.ids import new_id
@@ -160,6 +161,7 @@ def test_the_invoice_bills_the_negotiated_price(database: Database) -> None:
         actor="nour", sample_id=sample_id, method_analyte_id=method_analyte_id
     )
     database.execute("UPDATE sample_tests SET status = 'released' WHERE id = ?", (ordered.id,))
+    seed_release(database, ordered.id)
     client_id, _, _ = _ids(database)
     invoice = BillingRepository(database).build_invoice(
         actor="nour",
@@ -243,6 +245,7 @@ def test_an_account_on_hold_is_still_invoiced_for_work_under_way(database: Datab
         actor="nour", sample_id=sample_id, method_analyte_id=method_analyte_id
     )
     database.execute("UPDATE sample_tests SET status = 'released' WHERE id = ?", (ordered.id,))
+    seed_release(database, ordered.id)
     ClientRepository(database).set_status(actor="nour", client_id=client_id, status="on_hold")
     invoice = BillingRepository(database).build_invoice(
         actor="nour",

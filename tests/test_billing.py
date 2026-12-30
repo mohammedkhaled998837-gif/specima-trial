@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from billing_setup import seed_release
 from specima.clock import FixedClock, format_instant
 from specima.errors import InputError, RuleViolation, StateError
 from specima.ids import new_id
@@ -56,6 +57,7 @@ def _second_released_test(database: Database) -> None:
         """,
         (test, sample, METHOD_ANALYTE),
     )
+    seed_release(database, test)
 
 
 def _seed(database: Database) -> None:
@@ -107,6 +109,7 @@ def _seed(database: Database) -> None:
         """,
         (TEST, SAMPLE, METHOD_ANALYTE),
     )
+    seed_release(database, TEST)
 
 
 def test_an_invoice_is_built_from_released_tests_with_tax(database: Database) -> None:

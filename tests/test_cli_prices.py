@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from billing_setup import seed_release
 from specima.cli.main import main
 from specima.clock import FixedClock, format_instant
 from specima.ids import new_id
@@ -134,6 +135,7 @@ def test_a_negotiated_price_reaches_the_invoice(runner: CliRunner, tmp_path: Pat
 
     database = Database(db_path, CLOCK).open()
     database.execute("UPDATE sample_tests SET status = 'released'")
+    seed_release(database, json.loads(ordered.stdout)["id"])
     database.close()
 
     built = _run(

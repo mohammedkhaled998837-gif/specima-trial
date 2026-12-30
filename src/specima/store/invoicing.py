@@ -84,6 +84,14 @@ def draft_invoice(
                coalesce(pli.rush_surcharge_bp, 0) AS rush_bp
         FROM sample_tests st
         JOIN samples s ON s.id = st.sample_id
+        JOIN results r ON r.sample_test_id = st.id
+        -- The first release earned the fee, also while a correction is being checked.
+        JOIN audit_entries released ON released.rowid = (
+            SELECT a.rowid FROM audit_entries a
+            WHERE a.entity_type = 'result' AND a.entity_id = r.id
+              AND a.action = 'result.release'
+            ORDER BY a.at, a.rowid LIMIT 1
+        )
         JOIN method_analytes ma ON ma.id = st.method_analyte_id
         LEFT JOIN price_lists pl
                ON pl.client_id = s.client_id
@@ -93,14 +101,14 @@ def draft_invoice(
                ON pli.price_list_id = pl.id
               AND pli.method_analyte_id = ma.id
         WHERE s.client_id = ? AND st.status = 'released'
-          AND substr(st.due_at, 1, 10) BETWEEN ? AND ?
+          AND substr(released.at, 1, 10) BETWEEN ? AND ?
           AND NOT EXISTS (
               SELECT 1
               FROM invoice_lines il
               JOIN invoices carried ON carried.id = il.invoice_id
               WHERE il.sample_test_id = st.id AND carried.status <> 'void'
           )
-        ORDER BY st.due_at, st.id
+        ORDER BY released.at, st.id
         """,
         (issued.isoformat(), issued.isoformat(), client_id, start.isoformat(), end.isoformat()),
     )
