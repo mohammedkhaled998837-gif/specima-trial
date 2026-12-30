@@ -1,0 +1,114 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "specima"
+dynamic = ["version"]
+description = "Environmental testing laboratory operations: intake, chain of custody, QC-gated results, compliance and billing"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Trial Author", email = "trial-owner@users.noreply.github.com" }]
+keywords = ["laboratory", "lims", "qc", "environmental-testing", "cli"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering",
+]
+dependencies = [
+  "click==8.5.1",
+  "sentry-sdk>=2.20,<3",
+  "structlog==26.1.0",
+  "typing-extensions==4.16.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==9.2.0",
+  "pytest-cov==7.1.0",
+  "coverage==7.16.2",
+  "ruff==0.17.8",
+  "mypy==2.5.0",
+]
+
+[project.scripts]
+specima = "specima.cli.main:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "specima.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+specima = ["py.typed", "store/sql/*.sql"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+pythonpath = ["src"]
+
+[tool.coverage.run]
+branch = true
+source = ["specima"]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 93
+skip_covered = false
+exclude_lines = [
+  "pragma: no cover",
+  "if TYPE_CHECKING:",
+  "raise NotImplementedError",
+]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "DTZ", "T20", "PT", "SIM", "RET", "ARG", "PTH", "ERA", "PL", "RUF"]
+ignore = ["PLR0913", "PLR2004"]
+
+[tool.ruff.lint.per-file-ignores]
+# The store builds SQL text: every identifier that reaches it goes through
+# store/sqlident.py's closed allowlist and every value is a bound parameter, so
+# the injection rule has nothing to catch there. Scoped to that directory only.
+"src/specima/store/*" = ["S608"]
+# The domain's limit and verdict code names a compliance result PASS and guards
+# its own invariants with asserts; neither is a credential or an input check.
+"src/specima/domain/limits.py" = ["S101", "S105"]
+"src/specima/domain/qc.py" = ["S105"]
+# Tests deliberately build naive datetimes and pass bad types to prove the
+# validators refuse them; they also use broad raises around storage errors.
+"tests/*" = ["PLR0915", "PLR0912", "S101", "DTZ001", "DTZ005", "PT011", "PT012", "B017"]
+# The release script is a command-line tool: printing is what it is for.
+"scripts/release.py" = ["T201"]
+# `store/migrations.py` imports this module, so the one import it needs back is
+# taken inside `restore_from`, where it runs, rather than while the package loads.
+"src/specima/store/db.py" = ["PLC0415"]
+# The CLI prints: that is its whole job, and click callbacks legitimately take
+# many parameters because each one is a documented flag.
+"src/specima/cli/*" = ["T201", "PLR0917"]
+# Domain errors are named for what happened, not with an Error suffix.
+"src/specima/errors.py" = ["N818"]
+# evaluate() is a table of comparisons; one return per case reads better than
+# nesting.
+"src/specima/domain/quantity.py" = ["PLR0911"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+warn_unreachable = true
+disallow_any_generics = true
+no_implicit_reexport = true
+files = ["src", "tests"]

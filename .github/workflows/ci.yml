@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test ${{ matrix.python-version }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Set up Python
+        uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install from the lockfile
+        run: |
+          uv sync --locked --all-extras
+          uv pip install --no-deps -e .
+      - name: Lint
+        run: uv run ruff check src tests
+      - name: Format check
+        run: uv run ruff format --check src tests
+      - name: Type check
+        run: uv run mypy --strict src tests
+      # Blocking, like every other gate: a repeated six-line block is a copy and a
+      # near-duplicate function is copy-paste, so a tree over either ceiling does
+      # not ship. The filtered-line percentage is printed for the release note but
+      # is not gated: a command layer that is uniform by design scores high on it
+      # without containing a single copy.
+      # One job measures it: the number is the same on every interpreter and
+      # every operating system, so nine runs of the scan report the same thing
+      # nine times and hide the one that matters in the noise.
+      - name: Duplication gate
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        run: uv run python scripts/duplication.py src --block-ceiling 2 --sibling-ceiling 4
+      # The security rule set is ruff's own, so there is one linter and one
+      # configuration. It is blocking, like every other gate here.
+      - name: Security rules
+        run: uv run ruff check --select S src
+      - name: pip-audit over the runtime dependencies
+        run: |
+          uv pip install pip-audit
+          uv run python scripts/audit_runtime.py
+      - name: Clean-venv install
+        run: uv run python scripts/venv_gate.py
+      - name: Tests with coverage
+        run: |
+          uv run pytest -q --cov=specima --cov-report=term-missing
+        env:
+          PYTHONWARNINGS: error::DeprecationWarning
+
+  package:
+    name: Build and smoke-test the wheel
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@0b93645e9fea21f0c3cbbf18e9f3c3a4b3c9c1a1 # v5.3.0
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m pip install --upgrade pip build
+          python -m build
+          python -m pip install --no-deps dist/*.whl
+          specima --version
+          specima db init --db smoke.db
+          specima db status --db smoke.db
