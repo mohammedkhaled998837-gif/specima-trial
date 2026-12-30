@@ -265,7 +265,7 @@ def _named_steps() -> dict[str, list[str]]:
 
 
 def _release_gates() -> list[tuple[str, ...]]:
-    return [tuple(str(part) for part in command) for command in release.GATES]
+    return [tuple(str(part).replace("\\", "/") for part in command) for command in release.GATES]
 
 
 def _runs(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:

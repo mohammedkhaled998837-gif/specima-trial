@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import stat
 from collections.abc import Iterator
@@ -46,8 +47,8 @@ def database(db_path: Path) -> Iterator[Database]:
 
 def test_open_creates_a_private_file_with_wal_and_foreign_keys(db_path: Path) -> None:
     with Database(db_path, CLOCK) as database:
-        mode = stat.S_IMODE(db_path.stat().st_mode)
-        assert mode == 0o600
+        if os.name != "nt":  # Windows has no owner-only mode bits
+            assert stat.S_IMODE(db_path.stat().st_mode) == 0o600
         assert database.scalar("PRAGMA journal_mode") == "wal"
         assert database.scalar("PRAGMA foreign_keys") == 1
 

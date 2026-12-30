@@ -16,6 +16,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "healthcheck.sh"
+NEEDS_SH = pytest.mark.skipif(
+    not Path("/bin/sh").exists(), reason="the probe is a shell script for the container"
+)
 
 
 def test_the_probe_is_executable_and_names_the_doctor_command() -> None:
@@ -51,24 +54,28 @@ def _run_probe(*arguments: str, path: str | None = None) -> subprocess.Completed
     )
 
 
+@NEEDS_SH
 def test_the_probe_reports_that_it_cannot_find_the_command() -> None:
     result = _run_probe(path="/nonexistent")
     assert result.returncode == 2
     assert "not on PATH" in result.stderr
 
 
+@NEEDS_SH
 def test_the_probe_rejects_an_unknown_argument() -> None:
     result = _run_probe("--nonsense", path=os.environ.get("PATH", ""))
     assert result.returncode == 2
     assert "unknown argument" in result.stderr
 
 
+@NEEDS_SH
 def test_the_probe_requires_a_value_after_timeout() -> None:
     result = _run_probe("--timeout", path=os.environ.get("PATH", ""))
     assert result.returncode == 2
     assert "needs a value" in result.stderr
 
 
+@NEEDS_SH
 def test_the_probe_maps_a_failing_doctor_to_exit_one(tmp_path: Path) -> None:
     """A stub `specima` that fails stands in for an unhealthy installation."""
     stub = tmp_path / "specima"
@@ -79,6 +86,7 @@ def test_the_probe_maps_a_failing_doctor_to_exit_one(tmp_path: Path) -> None:
     assert "unhealthy" in result.stderr
 
 
+@NEEDS_SH
 def test_the_probe_passes_a_healthy_installation(tmp_path: Path) -> None:
     stub = tmp_path / "specima"
     stub.write_text("#!/bin/sh\necho '{\"healthy\": true}'\n", encoding="utf-8")
@@ -87,6 +95,7 @@ def test_the_probe_passes_a_healthy_installation(tmp_path: Path) -> None:
     assert result.returncode == 0
 
 
+@NEEDS_SH
 def test_the_probe_reports_a_command_that_cannot_run(tmp_path: Path) -> None:
     stub = tmp_path / "specima"
     stub.write_text("#!/bin/sh\nexit 4\n", encoding="utf-8")
@@ -96,6 +105,7 @@ def test_the_probe_reports_a_command_that_cannot_run(tmp_path: Path) -> None:
     assert "failed to run" in result.stderr
 
 
+@NEEDS_SH
 @pytest.mark.parametrize("argument", ["-h", "--help"])
 def test_the_probe_documents_itself(argument: str) -> None:
     result = _run_probe(argument, path=os.environ.get("PATH", ""))
