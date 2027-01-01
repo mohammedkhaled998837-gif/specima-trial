@@ -56,29 +56,60 @@ docker run --rm -v specima-data:/data specima db init
 docker run --rm -v specima-data:/data specima db status
 ```
 
-## Quick start
+## Quick start: one sample, from the counter to the bill
+
+The steps run as they stand, in one shell. `new_id` keeps the identifier a command
+prints, so a later step can name that record.
 
 ```bash
-# 1. Create the database and apply the schema.
-specima db init --db ./lab.db
+export SPECIMA_DB=./lab.db SPECIMA_ACTOR=nour
+new_id() { awk '$1 == "id" { print $2 }'; }
+DAY=$(date -u +%F)
+MONTH=${DAY%-*}
 
-# 2. Register the client whose samples will arrive.
-specima --db ./lab.db --actor nour client add \
-  --code NW-1 --name "Northline Water" --tax-bp 500 --terms 30
+# 1. The database, the client and what the laboratory measures. Once.
+specima db init
+specima client add --code NW-1 --name "Northline Water" --tax-bp 500 --terms 30
+specima catalog analyte-add --code AS --name Arsenic --unit mg/L
+METHOD=$(specima catalog method-add --code ICP --name "Metals by ICP" --technique ICP-MS | new_id)
+ARSENIC=$(specima catalog method-analyte-add --method ICP --analyte AS --unit mg/L \
+  --detection-limit 0.001 --reporting-limit 0.005 --hold-hours 4320 --price-cents 2500 | new_id)
+CONTROL=$(specima catalog material-add --code LCS --lot L1 --level normal \
+  --method ICP --expiry 2099-12-31 | new_id)
+specima catalog limits-set --material LCS --method-analyte $ARSENIC \
+  --mean 0.1 --sd 0.005 --from $DAY
 
-# 3. Register a sample the client collected, then record what the counter saw.
-specima --db ./lab.db --actor nour sample register \
-  --client NW-1 --code NW-0001 --matrix groundwater \
-  --collected-at 2026-03-14T07:00:00Z
+# 2. The counter: register the sample, record what arrived, order the test.
+specima sample register --client NW-1 --code NW-0001 --matrix groundwater \
+  --collected-at ${DAY}T00:00:00Z
+specima sample receive NW-0001 --received-at ${DAY}T00:00:00Z \
+  --temperature 4.5 --volume-ml 500 --hold-hours 48
+TEST=$(specima test order NW-0001 --method-analyte $ARSENIC | new_id)
 
-specima --db ./lab.db --actor nour sample receive NW-0001 \
-  --received-at 2026-03-14T09:15:00Z --temperature 4.5 \
-  --volume-ml 500 --hold-hours 48
+# 3. The bench: a run needs a control reading before it can be completed.
+RUN=$(specima run create --method $METHOD --analyst nour | new_id)
+specima run attach $RUN --test-id $TEST --position 1
+specima run start $RUN
+specima run control $RUN --material $CONTROL --method-analyte $ARSENIC --value 0.101
+RESULT=$(specima result enter $TEST --value 0.012 | new_id)
+specima run complete $RUN
 
-# 4. Read the trail.
-specima --db ./lab.db sample show NW-0001
-specima --db ./lab.db --json sample list
+# 4. A second person verifies and releases. The analyst is refused.
+specima --actor mona result verify $RESULT
+specima --actor mona result release $RESULT
+specima sample certificate NW-0001
+
+# 5. The bill and the money. Work is billed in the month it was released.
+specima invoice bill-all --period $MONTH-01..$DAY --issue-date $DAY
+specima invoice list
+specima payment record --client NW-1 --amount 26.25 --method bank_transfer \
+  --received-on $DAY --reference TR-1
+specima payment allocate TR-1 --invoice INV-${DAY%%-*}-00001 --amount 26.25
+specima report statement --client NW-1 --from $MONTH-01 --to $DAY
 ```
+
+Without `SPECIMA_DB` and `SPECIMA_ACTOR`, give `--db` and `--actor` before the
+command: `specima --db ./lab.db --actor nour client list`.
 
 ## What it does
 

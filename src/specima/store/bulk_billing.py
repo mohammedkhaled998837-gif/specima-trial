@@ -94,38 +94,25 @@ def bill_period(
         except RuleViolation as refused:
             rows.append(_row(client, note=str(refused)))
             continue
+        written: dict[str, Any] = {
+            "invoice": invoice.number,
+            "lines": billing.database.scalar(
+                "SELECT count(*) FROM invoice_lines WHERE invoice_id = ?", (invoice.id,)
+            ),
+            "net_cents": invoice.net_cents,
+            "tax_cents": invoice.tax_cents,
+            "total_cents": invoice.total_cents,
+        }
         if not issue:
-            rows.append(
-                _row(
-                    client,
-                    invoice=invoice.number,
-                    status=invoice.status,
-                    total_cents=invoice.total_cents,
-                )
-            )
+            rows.append(_row(client, status=invoice.status, **written))
             continue
         try:
             with billing.database.transaction():
                 billing.issue_invoice(actor=actor, invoice_id=invoice.id)
         except RuleViolation as refused:
-            rows.append(
-                _row(
-                    client,
-                    invoice=invoice.number,
-                    status="draft",
-                    total_cents=invoice.total_cents,
-                    note=str(refused),
-                )
-            )
+            rows.append(_row(client, status="draft", note=str(refused), **written))
             continue
-        rows.append(
-            _row(
-                client,
-                invoice=invoice.number,
-                status="issued",
-                total_cents=invoice.total_cents,
-            )
-        )
+        rows.append(_row(client, status="issued", **written))
     return rows
 
 

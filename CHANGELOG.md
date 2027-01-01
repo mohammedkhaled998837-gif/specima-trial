@@ -24,6 +24,8 @@ All notable changes to this project are recorded here. The format follows
   work already billed from a quote.
 - Line credits include the original tax. Reports keep earlier periods intact when
   bills are voided, credited or written off and payments are undone later.
+- `invoice bill-all` shows the lines, net and tax of each invoice it writes.
+- The quick start runs as written, from an empty database to a paid bill.
 
 ### Changed
 

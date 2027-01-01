@@ -119,6 +119,7 @@ def test_bulk_bills_work_despite_a_later_stop(office: Office, status: str) -> No
     for option in ("--dry-run", ""):
         row = office.data(f"invoice bill-all {PERIOD} {option}")[0]
         assert status.replace("_", " ") in row["note"]
+        assert (row["lines"], row["net_cents"], row["tax_cents"]) == (1, 2500, 125)
         assert row["total_cents"] == 2625
     assert office.data(f"invoice bill-all {PERIOD}")[0]["status"] == "skipped"
 

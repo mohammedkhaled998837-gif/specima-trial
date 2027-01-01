@@ -82,7 +82,7 @@ jobs:
       - run: |
           python -m pip install --upgrade pip build
           python -m build
-          python -m pip install --no-deps dist/*.whl
+          python -m pip install dist/*.whl
           specima --version
-          specima db init --db smoke.db
-          specima db status --db smoke.db
+          specima --db smoke.db db init
+          specima --db smoke.db db status

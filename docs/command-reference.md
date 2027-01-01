@@ -213,7 +213,7 @@ reported `indeterminate`, never guessed.
 | `run create --method ID --analyst NAME [--instrument ID]` | Create a planned run. |
 | `run attach RUN_ID --test-id ID --position N [--dilution N]` | Attach an ordered test to a planned run. |
 | `run start RUN_ID` | Start a run that has at least one test. |
-| `run control RUN_ID --material CODE --method-analyte ID --value V` | Record a control result; prints the Westgard verdict and the rule. |
+| `run control RUN_ID --material ID --method-analyte ID --value V` | Record a control result; prints the Westgard verdict and the rule. |
 | `test cancel TEST_ID --reason TEXT` | Cancel an ordered test that will not be run; a test that already has a result is refused. |
 | `test requeue TEST_ID --reason TEXT` | Put a running test back on the worklist when the run it was on stopped; it leaves that run and keeps its due date, and its sample goes back to `in_testing` if it had finished. |
 | `run abort RUN_ID --reason TEXT` | Abandon a run; it and its controls stay in the record and its tests leave the worklist. |
