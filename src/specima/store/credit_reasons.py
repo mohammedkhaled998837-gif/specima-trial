@@ -17,7 +17,7 @@ from specima.store.reports import day_window
 REASONS_SQL = """
     SELECT substr(n.issued_on, 1, 7) AS month, n.reason AS reason,
            count(*) AS notes, coalesce(sum(n.amount_cents), 0) AS amount_cents
-    FROM credit_notes n
+    FROM credit_postings n
     WHERE n.issued_on >= ? AND n.issued_on <= ?
     GROUP BY month, reason
     ORDER BY month, amount_cents DESC, reason

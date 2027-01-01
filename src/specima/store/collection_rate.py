@@ -13,9 +13,10 @@ part of an invoice shows the part, which is the honest reading of a quarter stil
 from typing import Any
 
 from specima.store.base import Database
-from specima.store.reports import ISSUED_IN_WINDOW, scope_and_rows
+from specima.store.money_days import as_of
+from specima.store.reports import scope_and_rows
 
-RATE_SQL = f"""
+RATE_SQL = """
     SELECT c.code AS client,
            c.name AS name,
            substr(i.issue_date, 1, 4) || '-Q'
@@ -28,7 +29,9 @@ RATE_SQL = f"""
                JOIN payments p ON p.id = a.payment_id
                WHERE a.invoice_id = i.id AND a.reversed_at IS NULL AND p.status <> 'reversed'
            )), 0) AS collected_cents
-    {ISSUED_IN_WINDOW}
+    FROM invoices i JOIN clients c ON c.id=i.client_id
+    WHERE i.status<>'void' AND i.issue_date BETWEEN ? AND ?
+      AND (? IS NULL OR c.id=?)
     GROUP BY c.id, quarter
     ORDER BY quarter, c.code
 """
@@ -41,7 +44,7 @@ def collection_rate(
     (start, end, client_id), rows = scope_and_rows(
         database, since=since, until=until, client_code=client_code
     )
-    for row in database.query_all(RATE_SQL, (start, end, client_id, client_id)):
+    for row in as_of(database, end, RATE_SQL, (start, end, client_id, client_id)):
         invoiced = int(str(row["invoiced_cents"] or 0))
         collected = int(str(row["collected_cents"] or 0))
         rows.append(

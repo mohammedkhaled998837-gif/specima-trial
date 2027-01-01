@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from specima.errors import RuleViolation, require_found
 from specima.store.base import Database
 from specima.store.exposure import exposure, exposure_for
+from specima.store.money_days import as_of
 
 if TYPE_CHECKING:
     from specima.store.billing import Invoice
@@ -36,8 +37,10 @@ def credit_headroom(
     """
     limits = {
         str(row["code"]): int(str(row["credit_limit_cents"]))
-        for row in database.query_all(
-            "SELECT code, credit_limit_cents FROM clients WHERE credit_limit_cents IS NOT NULL"
+        for row in as_of(
+            database,
+            at,
+            "SELECT code, credit_limit_cents FROM clients WHERE credit_limit_cents IS NOT NULL",
         )
     }
     rows: list[dict[str, Any]] = []
@@ -66,7 +69,9 @@ def credit_headroom(
     return rows
 
 
-def refuse_over_credit_limit(billing: Billing, *, invoice: Invoice) -> None:
+def refuse_over_credit_limit(
+    billing: Billing, *, invoice: Invoice, issued_on: str | None = None
+) -> None:
     """Refuse an issue that would take the account past its agreed ceiling.
 
     The invoice being issued is still a draft at this point, so it is not part of what
@@ -84,11 +89,14 @@ def refuse_over_credit_limit(billing: Billing, *, invoice: Invoice) -> None:
     if client["credit_limit_cents"] is None:
         return
     limit = int(str(client["credit_limit_cents"]))
-    current = exposure_for(billing.database, client_id=invoice.client_id, at=invoice.issue_date)
+    day = issued_on or invoice.issue_date
+    current = exposure_for(billing.database, client_id=invoice.client_id, at=day)
     after = int(current["exposure_cents"]) + invoice.total_cents
     if after > limit:
         raise RuleViolation(
-            "issuing this invoice would take the client past its credit limit",
+            "issuing this invoice would take the client past its credit limit. "
+            f"Check report exposure --at {day} and payment unapplied "
+            f"--client {client['code']} before retrying invoice issue {invoice.number}",
             client_code=str(client["code"]),
             credit_limit_cents=limit,
             exposure_cents=int(current["exposure_cents"]),
@@ -107,9 +115,16 @@ def headroom(database: Database, *, client_code: str, at: str | None = None) -> 
     """
     day = at if at is not None else database.clock.today().isoformat()
     row = require_found(
-        database.query_one(
-            "SELECT id, code, credit_limit_cents FROM clients WHERE code = ?",
-            (client_code.strip().upper(),),
+        next(
+            iter(
+                as_of(
+                    database,
+                    day,
+                    "SELECT id, code, credit_limit_cents FROM clients WHERE code = ?",
+                    (client_code.strip().upper(),),
+                )
+            ),
+            None,
         ),
         "no such client",
         code=client_code,

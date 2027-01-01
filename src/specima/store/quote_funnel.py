@@ -12,6 +12,7 @@ A draft was never sent, so it is not in the funnel: it is a document still being
 from typing import Any
 
 from specima.store.base import Database
+from specima.store.money_days import as_of
 from specima.store.reports import day_window
 
 FUNNEL_SQL = """
@@ -34,7 +35,7 @@ def quote_funnel(database: Database, *, since: str, until: str) -> list[dict[str
     """Quotes issued in the window, month by month, with what became of each month's work."""
     start, end = day_window(since, until)
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(FUNNEL_SQL, (start, end)):
+    for row in as_of(database, end, FUNNEL_SQL, (start, end)):
         sent = int(str(row["sent"]))
         accepted = int(str(row["accepted"]))
         rows.append(
@@ -79,7 +80,7 @@ def quote_conversion(database: Database, *, since: str, until: str) -> list[dict
     """
     start, end = day_window(since, until)
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(CLIENT_SQL, (start, end)):
+    for row in as_of(database, end, CLIENT_SQL, (start, end)):
         sent = int(str(row["sent"]))
         accepted = int(str(row["accepted"]))
         rows.append(

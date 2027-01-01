@@ -31,7 +31,7 @@ from specima.money import format_cents_plain as cents_to_text
 from specima.store.audit import AuditLog
 from specima.store.base import Database
 from specima.store.billing import BillingRepository
-from specima.store.validation import require_date_not_after, require_int_in_range, require_text
+from specima.store.validation import require_int_in_range, require_text
 
 __all__ = [
     "MAX_EVERY_DAYS",
@@ -71,14 +71,7 @@ def agree_plan(
         "no such invoice",
         invoice_id=invoice_id,
     )
-    today = parse_date(database.now_text()[:10])
-    agreed = require_date_not_after(
-        parse_date(agreed_on),
-        today,
-        message="a plan cannot be agreed in the future",
-        field="agreed_on",
-        invoice=invoice["number"],
-    )
+    agreed = parse_date(agreed_on)
     first = parse_date(first_on)
     if first < agreed:
         raise RuleViolation(
@@ -195,13 +188,7 @@ def release_plan(
     plan = plan_for(database, invoice_id=invoice_id)
     if plan is None:
         raise RuleViolation("this invoice is not on a plan", invoice_id=invoice_id)
-    day = require_date_not_after(
-        parse_date(released_on),
-        parse_date(database.now_text()[:10]),
-        message="a plan cannot be released in the future",
-        field="released_on",
-        invoice=plan["invoice"],
-    )
+    day = parse_date(released_on)
     database.execute(
         """
         UPDATE invoice_plans
@@ -281,13 +268,7 @@ def change_plan(
     previous = plan_for(database, invoice_id=invoice_id)
     if previous is None:
         raise RuleViolation("this invoice is not on a plan", invoice_id=invoice_id)
-    day = require_date_not_after(
-        parse_date(agreed_on),
-        parse_date(database.now_text()[:10]),
-        message="a plan cannot be agreed in the future",
-        field="agreed_on",
-        invoice=previous["invoice"],
-    )
+    day = parse_date(agreed_on)
     with database.transaction():
         release_plan(
             database,

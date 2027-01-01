@@ -809,7 +809,7 @@ def test_a_credit_can_name_one_line_of_the_invoice(database: Database) -> None:
         issued_on="2026-04-02",
         line_position=1,
     )
-    assert credited.credited_cents == 1000
+    assert credited.credited_cents == 1050
     note = database.query_one(
         "SELECT invoice_line_id, amount_cents FROM credit_notes WHERE invoice_id = ?",
         (invoice.id,),

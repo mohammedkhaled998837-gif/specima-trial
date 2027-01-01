@@ -7,96 +7,45 @@ different people, and a module that answers both grows past what a reader holds 
 
 from typing import Any
 
-from specima.domain.balance import outstanding_cents
 from specima.store.base import Database
-from specima.store.reports import day_window, fold_months, window
+from specima.store.money_days import movements
+from specima.store.reports import day_window, fold_months, posting_window
 
 
-def _invoice_figures(row: Any) -> dict[str, Any]:
-    """One grouped invoice row as the figures every money report prints.
-
-    The per-client and per-month revenue reports group the same query two ways, so the step
-    from the row to the report's columns - and the balance rule behind outstanding - is
-    written once here and the two reports differ only in what they group by.
-    """
-    total_cents = int(row["total_cents"])
-    paid_cents = int(row["paid_cents"])
-    credited_cents = int(row["credited_cents"])
-    return {
-        "invoices": int(row["invoices"]),
-        "net_cents": int(row["net_cents"]),
-        "tax_cents": int(row["tax_cents"]),
-        "total_cents": total_cents,
-        "paid_cents": paid_cents,
-        "credited_cents": credited_cents,
-        "outstanding_cents": outstanding_cents(
-            total_cents=total_cents, paid_cents=paid_cents, credited_cents=credited_cents
-        ),
-    }
+def _revenue(database: Database, start: str, end: str, *, by_client: bool) -> list[dict[str, Any]]:
+    """Signed changes in the billed, credited and allocated columns, on their own days."""
+    clients = {row["id"]: row for row in database.query_all("SELECT id,code,name FROM clients")}
+    groups: dict[str, dict[str, Any]] = {}
+    for m in movements(database, since=start, until=end):
+        if m["invoice_id"] is None:
+            continue
+        client = clients[m["client_id"]]
+        key = client["code"] if by_client else m["day"][:7]
+        if key not in groups:
+            labels = {"client": key, "name": client["name"]} if by_client else {"month": key}
+            groups[key] = {**labels, **dict.fromkeys(REVENUE_FIELDS, 0)}
+        row = groups[key]
+        row["invoices"] += m["units"]
+        row["total_cents"] += m["billed"]
+        if m["kind"] != "credit":
+            row["net_cents"] += m["net"]
+            row["tax_cents"] += m["tax"]
+        row["paid_cents"] += m["paid"]
+        row["credited_cents"] += m["credited"]
+        row["outstanding_cents"] += m["billed"] - m["credited"] - m["paid"]
+    if by_client:
+        return sorted(groups.values(), key=lambda r: (-r["total_cents"], r["client"]))
+    return [groups[k] for k in sorted(groups)]
 
 
 def revenue_by_client(database: Database, *, since: str, until: str) -> list[dict[str, Any]]:
-    """What each client was invoiced, paid, credited and still owes.
-
-    Invoices are counted by the day they were issued, because that is when the
-    money became owed; the paid, credited and outstanding columns are read as
-    they stand now, so the report answers "what has this client paid us" rather
-    than "what had they paid by the end of the window".
-
-    Voided invoices are excluded by name: a voided invoice was never owed, so it
-    is not revenue and it is not a receivable. Outstanding is the balance rule's
-    number (total - paid - credited), not a second subtraction written here.
-    """
-    start, end = window(since, until)
-    rows = database.query_all(
-        """
-        SELECT c.code AS client, c.name AS name, count(*) AS invoices,
-               coalesce(sum(i.net_cents), 0) AS net_cents,
-               coalesce(sum(i.tax_cents), 0) AS tax_cents,
-               coalesce(sum(i.total_cents), 0) AS total_cents,
-               coalesce(sum(i.paid_cents), 0) AS paid_cents,
-               coalesce(sum(i.credited_cents), 0) AS credited_cents
-        FROM invoices i
-        JOIN clients c ON c.id = i.client_id
-        WHERE i.status NOT IN ('void', 'draft')
-          AND i.issue_date >= ? AND i.issue_date <= ?
-        GROUP BY c.id
-        ORDER BY total_cents DESC, c.code
-        """,
-        (start[:10], end[:10]),
-    )
-    return [{"client": row["client"], "name": row["name"], **_invoice_figures(row)} for row in rows]
+    start, end = posting_window(since, until)
+    return _revenue(database, start[:10], end[:10], by_client=True)
 
 
 def revenue_by_month(database: Database, *, since: str, until: str) -> list[dict[str, Any]]:
-    """Invoiced, credited and still owed, month by month.
-
-    The trend behind :func:`revenue_by_client`: the same figures grouped by the month an
-    invoice was issued, so the office can see whether the work is growing and whether what it
-    bills is being collected. A month with no invoice is not listed - an empty month is not a
-    figure anybody reads.
-
-    The rules are the client report's: a draft was never sent and a voided invoice was never
-    owed, so neither is revenue.
-    """
     start, end = day_window(since, until)
-    rows = database.query_all(
-        """
-        SELECT substr(i.issue_date, 1, 7) AS month, count(*) AS invoices,
-               coalesce(sum(i.net_cents), 0) AS net_cents,
-               coalesce(sum(i.tax_cents), 0) AS tax_cents,
-               coalesce(sum(i.total_cents), 0) AS total_cents,
-               coalesce(sum(i.paid_cents), 0) AS paid_cents,
-               coalesce(sum(i.credited_cents), 0) AS credited_cents
-        FROM invoices i
-        WHERE i.status NOT IN ('void', 'draft')
-          AND i.issue_date >= ? AND i.issue_date <= ?
-        GROUP BY month
-        ORDER BY month
-        """,
-        (start, end),
-    )
-    return [{"month": row["month"], **_invoice_figures(row)} for row in rows]
+    return _revenue(database, start, end, by_client=False)
 
 
 BILLED_CENTS = ("net_cents", "tax_cents", "total_cents", "paid_cents")

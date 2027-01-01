@@ -18,6 +18,7 @@ from typing import Any
 from specima.clock import parse_date
 from specima.store.base import Database
 from specima.store.lookup import client_id_by_code
+from specima.store.money_days import as_of
 from specima.store.reports import day_window
 
 DRIFT_SQL = """
@@ -53,7 +54,9 @@ def client_price_drift(
     prior_end = (parse_date(start[:10]) - timedelta(days=1)).isoformat()
     prior_start = (parse_date(start[:10]) - timedelta(days=length)).isoformat()
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(
+    for row in as_of(
+        database,
+        end,
         DRIFT_SQL,
         (
             start,

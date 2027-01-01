@@ -14,6 +14,7 @@ from specima.ids import validate_id
 from specima.store.audit import AuditLog
 from specima.store.base import Database
 from specima.store.lookup import client_id_by_code
+from specima.store.money_days import as_of
 from specima.store.payment_receipts import _refunded_map, refunds_for
 from specima.store.validation import require_text
 
@@ -46,7 +47,7 @@ def allocations_for(database: Database, *, payment_id: str) -> list[dict[str, An
 
         JOIN invoices i ON i.id = a.invoice_id
 
-        WHERE a.payment_id = ?
+        WHERE a.payment_id = ? AND a.reversed_at IS NULL
 
         ORDER BY a.created_at, i.number
 
@@ -109,32 +110,24 @@ def list_payments(
         parameters.append(parse_date(until).isoformat())
     where = "" if not clauses else " WHERE " + " AND ".join(clauses)
 
-    rows = database.query_all(
+    rows = as_of(
+        database,
+        until or "9999-12-31",
         f"""
-
         SELECT p.id AS id, p.status AS status, p.amount_cents AS amount_cents,
-
                p.method AS method,
-
                p.received_on AS received_on, p.reference AS reference,
-
                c.code AS client,
-
                coalesce((SELECT sum(a.amount_cents) FROM payment_allocations a
-
-                         WHERE a.payment_id = p.id), 0) AS allocated_cents
-
+                         WHERE a.payment_id = p.id AND a.reversed_at IS NULL), 0) AS allocated_cents
         FROM payments p
-
         JOIN clients c ON c.id = p.client_id{where}
-
         ORDER BY p.received_on DESC, p.id DESC
-
         """,
         tuple(parameters),
     )
 
-    refunded = _refunded_map(database)
+    refunded = _refunded_map(database, until)
 
     return [
         {
@@ -175,7 +168,7 @@ def payments_for_invoice(database: Database, *, invoice_id: str) -> list[dict[st
                p.status AS status, a.amount_cents AS amount_cents, a.created_at AS allocated_at
         FROM payment_allocations a
         JOIN payments p ON p.id = a.payment_id
-        WHERE a.invoice_id = ?
+        WHERE a.invoice_id = ? AND a.reversed_at IS NULL
         ORDER BY p.received_on, a.created_at
         """,
         (invoice_id,),
@@ -236,13 +229,13 @@ def receipt_for(database: Database, *, payment_id: str) -> dict[str, Any]:
         "amount_cents": amount,
         "allocated_cents": allocated,
         "refunded_cents": returned,
-        "unapplied_cents": amount - allocated - returned,
+        "unapplied_cents": 0 if row["status"] == "reversed" else amount - allocated - returned,
         "applied_to": applied,
     }
 
 
 def unapplied_payments(
-    database: Database, *, client_code: str | None = None, min_days: int = 0
+    database: Database, *, client_code: str | None = None, min_days: int = 0, at: str | None = None
 ) -> list[dict[str, Any]]:
     """Money that arrived and no invoice has claimed, oldest first.
 
@@ -259,7 +252,9 @@ def unapplied_payments(
     if client_code is not None:
         clauses.append("p.client_id = ?")
         parameters.append(client_id_by_code(database, client_code))
-    rows = database.query_all(
+    rows = as_of(
+        database,
+        at or "9999-12-31",
         f"""
         SELECT p.id AS id, p.reference AS reference, c.code AS client, p.received_on AS received_on,
                p.method AS method, p.amount_cents AS amount_cents,
@@ -273,8 +268,8 @@ def unapplied_payments(
         """,  # nosec B608 - the clauses are fixed strings, the values are bound
         tuple(parameters),
     )
-    refunded = _refunded_map(database)
-    today = parse_date(database.now_text()[:10])
+    refunded = _refunded_map(database, at)
+    today = parse_date(at) if at else database.clock.today()
     listed: list[dict[str, Any]] = []
     for row in rows:
         amount = int(str(row["amount_cents"]))

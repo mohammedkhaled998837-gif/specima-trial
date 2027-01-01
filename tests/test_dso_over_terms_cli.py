@@ -41,7 +41,7 @@ def db_path(database: Database) -> str:
         INSERT INTO payment_allocations (id, payment_id, invoice_id, amount_cents, created_at)
         VALUES ('alc-ds-1', 'pay-ds-1', 'inv-ds-1', 4000, ?)
         """,
-        (NOW,),
+        ("2026-02-10T00:00:00Z",),
     )
     return str(database.path)
 

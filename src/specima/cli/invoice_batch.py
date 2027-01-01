@@ -49,7 +49,7 @@ def invoice_bill_all(
     dry_run: bool,
     target: Path | None,
 ) -> None:
-    """Bill every active account for one period, in a single pass."""
+    """Bill every account for one period, in a single pass."""
     if draft_only and dry_run:
         raise click.UsageError("--draft-only and --dry-run cannot be combined")
     start, end = split_period(period)

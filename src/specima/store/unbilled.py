@@ -15,6 +15,7 @@ from typing import Any
 from specima.clock import parse_date
 from specima.store.base import Database
 from specima.store.lookup import client_id_by_code
+from specima.store.money_days import as_of
 from specima.store.reports import days_since
 
 UNBILLED_SQL = """
@@ -26,9 +27,12 @@ UNBILLED_SQL = """
     FROM sample_tests t
     JOIN samples s ON s.id = t.sample_id
     JOIN clients c ON c.id = s.client_id
-    LEFT JOIN invoice_lines il ON il.sample_test_id = t.id
     WHERE t.status = 'released'
-      AND il.id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM billed_work il JOIN invoices i ON i.id=il.invoice_id
+                      WHERE il.sample_test_id=t.id AND i.status<>'void')
+      AND coalesce((SELECT min(substr(a.at,1,10)) FROM results r
+                    JOIN audit_entries a ON a.entity_id=r.id AND a.action='result.release'
+                    WHERE r.sample_test_id=t.id),'')<=(SELECT day FROM cutoff)
       AND substr(t.due_at, 1, 10) <= ?
       AND (? IS NULL OR c.id = ?)
     GROUP BY c.id
@@ -43,7 +47,7 @@ def unbilled_work(
     day = parse_date(at[:10])
     client_id = None if client_code is None else client_id_by_code(database, client_code)
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(UNBILLED_SQL, (day.isoformat(), client_id, client_id)):
+    for row in as_of(database, at, UNBILLED_SQL, (day.isoformat(), client_id, client_id)):
         oldest = str(row["oldest_due"] or "")
         rows.append(
             {
@@ -70,9 +74,12 @@ UNBILLED_TESTS_SQL = """
     JOIN clients c ON c.id = s.client_id
     JOIN method_analytes ma ON ma.id = t.method_analyte_id
     JOIN methods m ON m.id = ma.method_id
-    LEFT JOIN invoice_lines il ON il.sample_test_id = t.id
     WHERE t.status = 'released'
-      AND il.id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM billed_work il JOIN invoices i ON i.id=il.invoice_id
+                      WHERE il.sample_test_id=t.id AND i.status<>'void')
+      AND coalesce((SELECT min(substr(a.at,1,10)) FROM results r
+                    JOIN audit_entries a ON a.entity_id=r.id AND a.action='result.release'
+                    WHERE r.sample_test_id=t.id),'')<=(SELECT day FROM cutoff)
       AND substr(t.due_at, 1, 10) <= ?
       AND (? IS NULL OR c.id = ?)
     ORDER BY t.due_at, t.id
@@ -91,7 +98,7 @@ def unbilled_tests(
     day = parse_date(at[:10])
     client_id = None if client_code is None else client_id_by_code(database, client_code)
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(UNBILLED_TESTS_SQL, (day.isoformat(), client_id, client_id)):
+    for row in as_of(database, at, UNBILLED_TESTS_SQL, (day.isoformat(), client_id, client_id)):
         due = str(row["due_at"] or "")
         rows.append(
             {

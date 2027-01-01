@@ -12,7 +12,7 @@ import io
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from specima.domain.balance import outstanding_cents
+from specima.domain.balance import Balance
 from specima.errors import InputError
 from specima.store.base import Database
 from specima.store.clients import ClientRepository
@@ -174,11 +174,12 @@ def invoice_rows(
             "total_cents": row["total_cents"],
             "paid_cents": row["paid_cents"],
             "credited_cents": row["credited_cents"],
-            "outstanding_cents": outstanding_cents(
+            "outstanding_cents": Balance(
+                status=str(row["status"]),
                 total_cents=int(row["total_cents"]),
                 paid_cents=int(row["paid_cents"]),
                 credited_cents=int(row["credited_cents"]),
-            ),
+            ).outstanding_cents,
         }
         for row in rows
     ]

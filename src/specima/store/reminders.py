@@ -26,6 +26,7 @@ from specima.ids import new_id
 from specima.store.audit import AuditLog
 from specima.store.base import Database
 from specima.store.lookup import client_id_by_code
+from specima.store.money_days import as_of
 from specima.store.plans import next_installment
 from specima.store.reports import day_window
 from specima.store.validation import require_date_not_after, require_text
@@ -151,7 +152,9 @@ def chase_list(
     """
     moment = parse_date(at)
     plan_clause = "AND p.id IS NULL" if skip_planned else ""
-    rows = database.query_all(
+    rows = as_of(
+        database,
+        at,
         f"""
         SELECT i.id AS id, i.number AS number, c.code AS client, i.due_date AS due_date,
                i.total_cents AS total_cents, i.paid_cents AS paid_cents,
@@ -213,7 +216,9 @@ def reminders_in_window(
     if client_code is not None:
         clauses.append("i.client_id = ?")
         parameters.append(client_id_by_code(database, client_code))
-    rows = database.query_all(
+    rows = as_of(
+        database,
+        end,
         f"""
         SELECT r.sent_on AS sent_on, r.channel AS channel, r.note AS note,
                i.number AS invoice, c.code AS client, i.total_cents AS total_cents,
@@ -307,7 +312,7 @@ def chase_effect(
     start, end = day_window(since, until)
     client_id = None if client_code is None else client_id_by_code(database, client_code)
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(CHASE_EFFECT_SQL, (start, end, client_id, client_id)):
+    for row in as_of(database, end, CHASE_EFFECT_SQL, (start, end, client_id, client_id)):
         invoices = int(str(row["invoices"]))
         paid_after = int(str(row["paid_after"]))
         rows.append(

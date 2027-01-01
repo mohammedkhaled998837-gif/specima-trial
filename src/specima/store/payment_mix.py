@@ -22,12 +22,11 @@ MIX_SQL = """
            substr(p.received_on, 1, 4) || '-Q'
              || ((cast(substr(p.received_on, 6, 2) AS integer) + 2) / 3) AS quarter,
            p.method AS method,
-           count(*) AS receipts,
+           sum(units) AS receipts,
            sum(p.amount_cents) AS received_cents
-    FROM payments p
+    FROM receipt_postings p
     JOIN clients c ON c.id = p.client_id
-    WHERE p.status <> 'reversed'
-      AND substr(p.received_on, 1, 10) BETWEEN ? AND ?
+    WHERE substr(p.received_on, 1, 10) BETWEEN ? AND ?
       AND (? IS NULL OR c.id = ?)
     GROUP BY c.id, quarter, p.method
     ORDER BY quarter, c.code, received_cents DESC

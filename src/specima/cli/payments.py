@@ -129,7 +129,7 @@ def payment_reverse(ctx: click.Context, database: Database, payment_id: str, rea
     reversed_payment = BillingRepository(database).reverse_payment(
         actor=ctx.obj["actor"], payment_id=payment_id, reason=reason
     )
-    emit_record(ctx, reversed_payment, "id", "status", "amount_cents")
+    emit_for(ctx, reversed_payment, text=pair_lines(list(reversed_payment.items())))
 
 
 @payment.command("allocations")

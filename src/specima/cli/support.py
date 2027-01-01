@@ -102,6 +102,31 @@ def database_scope(ctx: click.Context) -> Iterator[Database]:
     database = open_database(ctx)
     try:
         require_schema(database)
+        group = ctx.parent.info_name if ctx.parent else None
+        if group in ("invoice", "payment", "report") and database.scalar(
+            "SELECT 1 FROM sqlite_master WHERE name='money_movements'"
+        ):
+            missing = database.scalar(
+                "SELECT count(*) FROM (SELECT id FROM invoices WHERE status='void'"
+                " AND (voided_on IS NULL OR voided_draft IS NULL) UNION ALL"
+                " SELECT id FROM payments WHERE status='reversed' AND reversed_on IS NULL)"
+            )
+            if missing:
+                click.echo(
+                    f"Warning: {missing} voids or reversals lack audit dates or prior "
+                    "status. Undated documents are excluded from dated totals.",
+                    err=True,
+                )
+            unsupported = database.scalar(
+                "SELECT count(*) FROM invoices i WHERE i.paid_cents>0 AND NOT EXISTS"
+                " (SELECT 1 FROM payment_allocations a WHERE a.invoice_id=i.id)"
+            )
+            if unsupported:
+                click.echo(
+                    f"Warning: {unsupported} paid balances have no allocation history. "
+                    "Balances retain the amount. No receipt dated. Run db check-books.",
+                    err=True,
+                )
         yield database
     finally:
         database.close()
@@ -173,6 +198,20 @@ def with_database(write: bool = True) -> Callable[[F], F]:
         @functools.wraps(function)
         def wrapper(ctx: click.Context, *args: Any, **kwargs: Any) -> Any:
             with database_scope(ctx) as database:
+                for key, query in (
+                    (
+                        "invoice_id",
+                        "SELECT id FROM invoices WHERE number = ? AND NOT EXISTS"
+                        " (SELECT 1 FROM invoices WHERE id = ?)",
+                    ),
+                    (
+                        "payment_id",
+                        "SELECT id FROM payments WHERE reference = ? AND NOT EXISTS"
+                        " (SELECT 1 FROM payments WHERE id = ?)",
+                    ),
+                ):
+                    if value := kwargs.get(key):
+                        kwargs[key] = database.scalar(query, (value, value)) or value
                 if write:
                     with database.transaction():
                         return function(ctx, database, *args, **kwargs)

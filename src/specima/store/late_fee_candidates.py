@@ -19,6 +19,7 @@ from typing import Any
 from specima.clock import parse_date
 from specima.store.base import Database
 from specima.store.lookup import client_id_by_code
+from specima.store.money_days import as_of
 
 CANDIDATE_SQL = """
     SELECT c.code AS client,
@@ -48,7 +49,7 @@ def late_fee_candidates(
     day = parse_date(at[:10]).isoformat()
     client_id = None if client_code is None else client_id_by_code(database, client_code)
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(CANDIDATE_SQL, (day, day, client_id, client_id)):
+    for row in as_of(database, day, CANDIDATE_SQL, (day, day, client_id, client_id)):
         oldest = str(row["oldest_due"] or "")
         rows.append(
             {

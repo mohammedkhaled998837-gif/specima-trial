@@ -15,7 +15,28 @@ from __future__ import annotations
 from typing import Any
 
 from specima.store.base import Database
-from specima.store.reports import day_window, sum_by_month
+from specima.store.money_days import movements
+from specima.store.reports import day_window
+
+
+def _monthly(
+    database: Database, start: str, end: str, client_code: str | None
+) -> tuple[dict[str, int], dict[str, int], dict[str, int]]:
+    client_id = None
+    if client_code is not None:
+        client_id = str(
+            database.scalar("SELECT id FROM clients WHERE code=?", (client_code.strip().upper(),))
+        )
+    billed: dict[str, int] = {}
+    notes: dict[str, int] = {}
+    cash: dict[str, int] = {}
+    for m in movements(database, since=start, until=end, client_id=client_id):
+        month = m["day"][:7]
+        for values, field in ((billed, "billed"), (notes, "credited"), (cash, "cash")):
+            if m[field]:
+                values[month] = values.get(month, 0) + m[field]
+    return billed, notes, cash
+
 
 __all__ = ["cashflow", "collections_by_month"]
 
@@ -24,39 +45,11 @@ def cashflow(database: Database, *, since: str, until: str) -> list[dict[str, An
     """Invoiced, credited and received per month, oldest month first, in cents.
 
     ``since`` and ``until`` are days and both are included. The last column is what the
-    month did to the bank balance: what arrived, less what was credited back. It is not the
-    month's profit - the cost of the work is not in this database - and it is named so that
-    nobody reads it as one.
+    receipts after refunds and reversals, less the credit notes issued. The bank
+    movement alone is received_cents. A credit note never moves cash.
     """
     start, end = day_window(since, until)
-    invoiced = sum_by_month(
-        database,
-        """
-        SELECT substr(issue_date, 1, 7) AS month, coalesce(sum(total_cents), 0) AS amount
-        FROM invoices
-        WHERE status NOT IN ('void', 'draft') AND issue_date >= ? AND issue_date <= ?
-        GROUP BY month
-        """,
-        (start, end),
-    )
-    credited = sum_by_month(
-        database,
-        """
-        SELECT substr(issued_on, 1, 7) AS month, coalesce(sum(amount_cents), 0) AS amount
-        FROM credit_notes WHERE issued_on >= ? AND issued_on <= ?
-        GROUP BY month
-        """,
-        (start, end),
-    )
-    received = sum_by_month(
-        database,
-        """
-        SELECT substr(received_on, 1, 7) AS month, coalesce(sum(amount_cents), 0) AS amount
-        FROM payments WHERE status != 'reversed' AND received_on >= ? AND received_on <= ?
-        GROUP BY month
-        """,
-        (start, end),
-    )
+    invoiced, credited, received = _monthly(database, start, end, None)
     months = sorted(set(invoiced) | set(credited) | set(received))
     return [
         {
@@ -82,25 +75,7 @@ def collections_by_month(
     than reported as a hundred percent of zero.
     """
     start, end = day_window(since, until)
-    filter_clause = ""
-    parameters: list[object] = [start, end]
-    if client_code is not None:
-        filter_clause = " AND client_id = (SELECT id FROM clients WHERE code = ?)"
-        parameters.append(client_code.strip().upper())
-    invoiced = sum_by_month(
-        database,
-        "SELECT substr(issue_date, 1, 7) AS month, coalesce(sum(total_cents), 0) AS amount"
-        " FROM invoices WHERE status NOT IN ('void', 'draft')"
-        " AND issue_date >= ? AND issue_date <= ?" + filter_clause + " GROUP BY month",  # nosec B608
-        tuple(parameters),
-    )
-    collected = sum_by_month(
-        database,
-        "SELECT substr(received_on, 1, 7) AS month, coalesce(sum(amount_cents), 0) AS amount"
-        " FROM payments WHERE status != 'reversed'"
-        " AND received_on >= ? AND received_on <= ?" + filter_clause + " GROUP BY month",  # nosec B608
-        tuple(parameters),
-    )
+    invoiced, _, collected = _monthly(database, start, end, client_code)
     months = sorted(set(invoiced) | set(collected))
     return [
         {

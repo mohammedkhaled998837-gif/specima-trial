@@ -15,12 +15,18 @@ from specima.store.db import Database
 
 
 @click.command("unapply")
+@click.option("--allocation", default=None, help="Which allocation to undo if applied twice.")
 @click.argument("payment_id")
 @click.option("--invoice", "invoice_id", required=True, help="The invoice to take the money off.")
 @click.option("--reason", required=True, help="Why the allocation was undone.")
 @command_scope(write=True)
 def payment_unapply(
-    ctx: click.Context, database: Database, payment_id: str, invoice_id: str, reason: str
+    ctx: click.Context,
+    database: Database,
+    payment_id: str,
+    invoice_id: str,
+    reason: str,
+    allocation: str | None,
 ) -> None:
     """Take an allocation off an invoice, putting the money back in the payment."""
     with database.transaction():
@@ -29,6 +35,7 @@ def payment_unapply(
             payment_id=payment_id,
             invoice_id=invoice_id,
             reason=reason,
+            allocation_id=allocation,
         )
     text = pair_lines(
         [
@@ -61,7 +68,8 @@ def payment_split(
         invoice_id, _, amount = line.partition(":")
         if not invoice_id or not amount:
             raise click.BadParameter("give each line as INVOICE_ID:AMOUNT", param_hint="--line")
-        parsed.append((invoice_id.strip(), amount.strip()))
+        ident = database.scalar("SELECT id FROM invoices WHERE number = ?", (invoice_id.strip(),))
+        parsed.append((str(ident or invoice_id.strip()), amount.strip()))
     with database.transaction():
         applied = BillingRepository(database).split_payment(
             actor=ctx.obj["actor"], payment_id=payment_id, lines=parsed

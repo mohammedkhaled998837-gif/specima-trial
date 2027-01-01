@@ -16,6 +16,7 @@ from typing import Any
 from specima.clock import parse_date
 from specima.store.base import Database
 from specima.store.lookup import client_id_by_code
+from specima.store.money_days import as_of
 from specima.store.reports import day_window
 
 LAG_SQL = """
@@ -40,7 +41,7 @@ def application_lag(
     start, end = day_window(since, until)
     client_id = None if client_code is None else client_id_by_code(database, client_code)
     accounts: dict[str, dict[str, Any]] = {}
-    for row in database.query_all(LAG_SQL, (start, end, client_id, client_id)):
+    for row in as_of(database, end, LAG_SQL, (start, end, client_id, client_id)):
         entry = accounts.setdefault(
             str(row["client"]),
             {

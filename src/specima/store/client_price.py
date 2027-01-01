@@ -13,7 +13,7 @@ from typing import Any
 
 from specima.store.base import Database
 from specima.store.lookup import client_id_by_code
-from specima.store.reports import day_window
+from specima.store.reports import day_after, day_window
 
 PRICE_SQL = """
     SELECT substr(t.ordered_at, 1, 7) AS month,
@@ -26,7 +26,9 @@ PRICE_SQL = """
     JOIN samples s ON s.id = t.sample_id
     JOIN clients c ON c.id = s.client_id
     WHERE t.ordered_at >= ? AND t.ordered_at < ?
-      AND t.status <> 'cancelled'
+      AND (t.status <> 'cancelled' OR EXISTS (
+          SELECT 1 FROM audit_entries a WHERE a.entity_id=t.id AND a.action='test.cancel'
+          AND a.at>=?))
       AND (? IS NULL OR c.id = ?)
     GROUP BY month, c.id
     ORDER BY month, ordered_cents DESC, c.code
@@ -40,7 +42,9 @@ def client_price(
     start, end = day_window(since, until)
     client_id = None if client_code is None else client_id_by_code(database, client_code)
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(PRICE_SQL, (start, end, client_id, client_id)):
+    for row in database.query_all(
+        PRICE_SQL, (start, day_after(end), day_after(end), client_id, client_id)
+    ):
         tests = int(str(row["tests"]))
         ordered = int(str(row["ordered_cents"] or 0))
         rows.append(

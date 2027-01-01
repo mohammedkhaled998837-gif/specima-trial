@@ -21,7 +21,6 @@ from specima.cli.support import (
     summed_footer,
     window_report,
     without_client,
-    without_client_at,
 )
 from specima.store.client_balance import client_balance
 from specima.store.credit_limit import credit_headroom
@@ -29,6 +28,7 @@ from specima.store.db import Database
 from specima.store.invoice_fate import invoice_fate
 from specima.store.invoice_size import invoice_size
 from specima.store.late_fee_candidates import late_fee_candidates
+from specima.store.money_days import movement_report
 from specima.store.money_reports import (
     aging,
     client_credit,
@@ -48,9 +48,40 @@ from specima.store.unbilled_trend import unbilled_trend
 
 CLIENT_HELP = "Account code of the client."
 
-REVENUE_FIGURES = ("invoices", "net_cents", "tax_cents", "total_cents", "paid_cents")
+REVENUE_FIGURES = (
+    "invoices",
+    "net_cents",
+    "tax_cents",
+    "total_cents",
+    "paid_cents",
+    "credited_cents",
+)
 
 REVENUE_COLUMNS = ("client", "name", *REVENUE_FIGURES, "outstanding_cents")
+
+
+report_movements = window_report(
+    ReportSpec(
+        "movements",
+        movement_report,
+        (
+            "day",
+            "client",
+            "kind",
+            "document",
+            "invoice",
+            "net_cents",
+            "tax_cents",
+            "charge_cents",
+            "applied_cents",
+            "cash_cents",
+        ),
+        "no money moved",
+        "List charges, receipts and allocations on their own days.",
+        "Write the journal here as a delimited file.",
+        client_help="Only this account.",
+    )
+)
 
 
 report_aging = moment_report(
@@ -92,7 +123,7 @@ report_revenue = window_report(
 report_client_credit = moment_report(
     ReportSpec(
         "client-credit",
-        without_client_at(client_credit),
+        client_credit,
         ("client", "name", "payments", "oldest_on", "credit_cents"),
         "no client is holding credit on that date",
         "Money each client is holding with us: received, and no invoice has claimed it.",
@@ -220,7 +251,7 @@ report_price_gap = moment_report(
 report_credit_age = moment_report(
     ReportSpec(
         "credit-age",
-        without_client_at(credit_age),
+        credit_age,
         ("bucket", "payments", "unapplied_cents"),
         "no client is holding credit on that date",
         "How long each client's unapplied money has been sitting with us.",
@@ -513,7 +544,7 @@ report_unbilled_age = moment_report(
 report_invoice_fate = window_report(
     ReportSpec(
         "invoice-fate",
-        without_client(invoice_fate),
+        invoice_fate,
         ("month", "fate", "invoices", "value_cents", "share_bp"),
         "no invoice was issued in this window",
         "What became of each month's invoices: paid, part paid, open, voided, written off.",

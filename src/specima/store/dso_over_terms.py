@@ -16,12 +16,13 @@ from typing import Any
 from specima.clock import parse_date
 from specima.store.base import Database
 from specima.store.lookup import client_filter
+from specima.store.money_days import as_of
 from specima.store.reports import day_window
 
 OVER_TERMS_SQL = """
     SELECT c.code AS client,
            c.name AS name,
-           c.payment_terms_days AS terms_days,
+           cast(julianday(i.due_date)-julianday(i.issue_date) AS integer) AS terms_days,
            i.due_date AS due_date,
            max(p.received_on) AS settled_on
     FROM invoices i
@@ -46,7 +47,7 @@ def dso_over_terms(
     client_filter(database, clauses, parameters, client_code)
     sql = OVER_TERMS_SQL.format(clauses=" AND ".join(clauses))
     accounts: dict[str, dict[str, Any]] = {}
-    for row in database.query_all(sql, tuple(parameters)):  # nosec B608 - clauses are fixed
+    for row in as_of(database, end, sql, tuple(parameters)):  # nosec B608 - clauses are fixed
         settled_on = str(row["settled_on"])[:10]
         if settled_on < start or settled_on > end:
             continue

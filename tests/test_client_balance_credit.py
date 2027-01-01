@@ -38,6 +38,7 @@ def _invoice(database: Database, *, total: int) -> str:
 
 def test_the_balance_and_the_receivables_report_agree(database: Database) -> None:
     invoice_id = _invoice(database, total=10_000)
+    database.clock = CLOCK.advance(days=220)
     BillingRepository(database).credit_note(
         actor="nour",
         invoice_id=invoice_id,

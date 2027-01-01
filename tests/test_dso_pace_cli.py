@@ -53,7 +53,7 @@ def db_path(database: Database) -> str:
             INSERT INTO payment_allocations (id, payment_id, invoice_id, amount_cents, created_at)
             VALUES (?, ?, ?, 5000, ?)
             """,
-            (f"alc-dpc-{suffix}", f"pay-dpc-{suffix}", f"inv-dpc-{suffix}", NOW),
+            (f"alc-dpc-{suffix}", f"pay-dpc-{suffix}", f"inv-dpc-{suffix}", paid_on + "T00:00:00Z"),
         )
     return str(database.path)
 

@@ -16,6 +16,7 @@ from typing import Any
 from specima.clock import parse_date
 from specima.store.base import Database
 from specima.store.lookup import client_id_by_code
+from specima.store.money_days import as_of
 
 LAG_SQL = """
     SELECT q.number AS quote,
@@ -50,7 +51,7 @@ def quote_invoice_lag(
     end = parse_date(until[:10]).isoformat()
     client_id = None if client_code is None else client_id_by_code(database, client_code)
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(LAG_SQL, (start, end, client_id, client_id)):
+    for row in as_of(database, end, LAG_SQL, (start, end, client_id, client_id)):
         accepted = str(row["accepted_on"])[:10]
         invoiced = "" if row["invoiced_on"] is None else str(row["invoiced_on"])[:10]
         rows.append(

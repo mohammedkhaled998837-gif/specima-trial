@@ -16,9 +16,9 @@ from datetime import date
 from typing import Any
 
 from specima.clock import parse_date
-from specima.domain.balance import Balance, outstanding_cents
+from specima.domain.balance import Balance
 from specima.domain.state import advance
-from specima.errors import InputError, RuleViolation, require_found
+from specima.errors import InputError, RuleViolation, StateError, require_found
 from specima.ids import validate_id
 from specima.records import Record, record
 from specima.store import (
@@ -33,6 +33,7 @@ from specima.store import (
 from specima.store import credit_notes as credit_notes_store
 from specima.store.base import Repository
 from specima.store.counters import bump
+from specima.store.money_days import correction_steps
 from specima.store.validation import require_text
 
 INVOICE_STATUSES = ("draft", "issued", "part_paid", "paid", "void")
@@ -124,7 +125,15 @@ class BillingRepository(Repository):
         an invoice dated tomorrow would be overdue before it was sent.
         """
         invoice = self.get_invoice(invoice_id)
-        credit_limit.refuse_over_credit_limit(self, invoice=invoice)
+        if invoice.status != "draft":
+            raise StateError(
+                "Only a draft can be issued. " + correction_steps(self.database, invoice_id)
+            )
+        issue_date, due_date = invoicing.redated(
+            self.database, invoice=invoice, issued_on=issued_on or invoice.issue_date
+        )
+        invoicing.check_replacement(self.database, invoice_id, issued_on or invoice.issue_date)
+        credit_limit.refuse_over_credit_limit(self, invoice=invoice, issued_on=issue_date)
         bump(self.database, "invoices_issued")
         new_status = advance("invoice", invoice.status, "issue")
         if issued_on is None:
@@ -133,9 +142,6 @@ class BillingRepository(Repository):
                 (new_status, self.database.now_text(), invoice_id),
             )
         else:
-            issue_date, due_date = invoicing.redated(
-                self.database, invoice=invoice, issued_on=issued_on
-            )
             self.database.execute(
                 "UPDATE invoices SET status = ?, issue_date = ?, due_date = ?,"
                 " updated_at = ? WHERE id = ?",
@@ -216,16 +222,26 @@ class BillingRepository(Repository):
         invoice = self.get_invoice(invoice_id)
         if invoice.paid_cents > 0 or invoice.credited_cents > 0:
             raise RuleViolation(
-                "an invoice that has taken money or a credit note is credited, not voided",
+                "an invoice that has taken money or a credit note is credited, not voided. "
+                + correction_steps(self.database, invoice_id),
                 invoice_id=invoice_id,
                 paid_cents=invoice.paid_cents,
                 credited_cents=invoice.credited_cents,
             )
+        if invoice.status == "void":
+            raise StateError("Already void. " + correction_steps(self.database, invoice_id))
         new_status = advance("invoice", invoice.status, "void")
         clean_reason = require_text(reason, "reason")
         self.database.execute(
-            "UPDATE invoices SET status = ?, updated_at = ? WHERE id = ?",
-            (new_status, self.database.now_text(), invoice_id),
+            "UPDATE invoices SET status = ?, updated_at = ?, voided_on = ?,"
+            " voided_draft = ? WHERE id = ?",
+            (
+                new_status,
+                self.database.now_text(),
+                self.database.clock.today().isoformat(),
+                int(invoice.status == "draft"),
+                invoice_id,
+            ),
         )
         self.audit.record(
             actor=actor,
@@ -284,7 +300,13 @@ class BillingRepository(Repository):
         return payment_apply.split_payment(self, actor=actor, payment_id=payment_id, lines=lines)
 
     def unapply_allocation(
-        self, *, actor: str, payment_id: str, invoice_id: str, reason: str
+        self,
+        *,
+        actor: str,
+        payment_id: str,
+        invoice_id: str,
+        reason: str,
+        allocation_id: str | None = None,
     ) -> dict[str, Any]:
         """Take an allocation off an invoice, putting the money back in the payment."""
         return payments.unapply_allocation(
@@ -293,6 +315,7 @@ class BillingRepository(Repository):
             payment_id=payment_id,
             invoice_id=invoice_id,
             reason=reason,
+            allocation_id=allocation_id,
         )
 
     def refund_from_credit(
@@ -364,6 +387,8 @@ class BillingRepository(Repository):
                 )
             clauses.append("i.status = ?")
             parameters.append(status)
+        else:
+            clauses.append("i.status NOT IN ('draft','void')")
         if due_before is not None:
             clauses.append("i.due_date < ?")
             parameters.append(parse_date(due_before).isoformat())
@@ -388,11 +413,12 @@ class BillingRepository(Repository):
                 "issue_date": str(row["issue_date"]),
                 "due_date": str(row["due_date"]),
                 "total_cents": int(str(row["total_cents"])),
-                "outstanding_cents": outstanding_cents(
+                "outstanding_cents": Balance(
+                    status=str(row["status"]),
                     total_cents=int(str(row["total_cents"])),
                     paid_cents=int(str(row["paid_cents"])),
                     credited_cents=int(str(row["credited_cents"])),
-                ),
+                ).outstanding_cents,
             }
             for row in rows
         ]

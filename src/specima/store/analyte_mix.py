@@ -37,22 +37,22 @@ ANALYTE_SQL = """
         GROUP BY analyte, name, method
     ),
     billed AS (
-        SELECT o.analyte AS analyte, o.method AS method, sum(l.amount_cents) AS billed_cents
-        FROM ordered o
-        JOIN invoice_lines l ON l.sample_test_id = o.test_id
-        JOIN invoices v ON v.id = l.invoice_id
-        WHERE l.kind = 'test' AND v.status <> 'void'
-        GROUP BY o.analyte, o.method
+        SELECT a.code AS analyte,m.code AS method,sum(l.amount_cents) AS billed_cents
+        FROM line_postings l JOIN sample_tests t ON t.id=l.sample_test_id
+        JOIN method_analytes ma ON ma.id=t.method_analyte_id
+        JOIN analytes a ON a.id=ma.analyte_id JOIN methods m ON m.id=ma.method_id
+        WHERE l.kind='test' AND l.issue_date BETWEEN ? AND ?
+        GROUP BY a.code,m.code
+    ),
+    categories AS (
+        SELECT analyte,method FROM counted UNION SELECT analyte,method FROM billed
     )
-    SELECT counted.analyte AS analyte,
-           counted.name AS name,
-           counted.method AS method,
-           counted.tests AS tests,
-           counted.samples AS samples,
-           coalesce(billed.billed_cents, 0) AS billed_cents
-    FROM counted
-    LEFT JOIN billed ON billed.analyte = counted.analyte AND billed.method = counted.method
-    ORDER BY counted.analyte, counted.method
+    SELECT k.analyte,a.name,k.method,coalesce(c.tests,0) AS tests,
+           coalesce(c.samples,0) AS samples,coalesce(b.billed_cents,0) AS billed_cents
+    FROM categories k JOIN analytes a ON a.code=k.analyte
+    LEFT JOIN counted c ON c.analyte=k.analyte AND c.method=k.method
+    LEFT JOIN billed b ON b.analyte=k.analyte AND b.method=k.method
+    ORDER BY k.analyte,k.method
 """
 
 
@@ -61,7 +61,7 @@ def analyte_mix(database: Database, *, since: str, until: str) -> list[dict[str,
     start, end = day_window(since, until)
     collected: list[dict[str, Any]] = []
     total_billed = 0
-    for row in database.query_all(ANALYTE_SQL, (start, end)):
+    for row in database.query_all(ANALYTE_SQL, (start, end, start, end)):
         billed = int(str(row["billed_cents"] or 0))
         total_billed += billed
         collected.append(

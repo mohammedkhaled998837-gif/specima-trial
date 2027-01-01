@@ -325,12 +325,13 @@ Exit: `0`; `2` for an unknown invoice number.
 | `invoice issue INVOICE_ID` | Issue a draft invoice; the due date comes from the client's terms. |
 | `invoice issue INVOICE_ID --on DAY` | Issue a draft on the day it was actually sent; the due date moves with it, and a future day is refused. |
 | `invoice credit INVOICE_ID --amount A --reason TEXT --issued-on DATE` | Credit part of an open invoice. |
+| `invoice correct INVOICE_ID --line N [--quantity N] [--description TEXT] --reason TEXT` | Correct the quantity or wording of a sent or paid line, dated today at its original price and tax. |
 | `invoice reissue INVOICE_ID --on DAY` | Raise a replacement for a voided invoice: the same lines, a new number, priced from the lines. |
 | `invoice show INVOICE_ID` | Show an invoice with its balance, and why it was voided when it was. |
 | `invoice list [--client CODE] [--status S] [--due-before DAY] [--out PATH]` | Every invoice, newest first, with what each still owes. |
 | `invoice void INVOICE_ID --reason TEXT` | Void an invoice that has taken no money; a paid invoice is credited instead. |
 | `invoice write-off INVOICE_ID --reason TEXT --issued-on DAY` | Clear what an invoice still owes by crediting the whole of it; the credit note carries a number and the reason. |
-| `invoice bill-all --period START..END --issue-date DATE [--draft-only] [--dry-run] [--out PATH]` | Bill every active account for one period in a single pass, skipping the ones with nothing released. |
+| `invoice bill-all --period START..END --issue-date DATE [--draft-only] [--dry-run] [--out PATH]` | Bill every account with released work for one period in a single pass, skipping the ones with nothing released. |
 | `invoice remind-all --on DAY --channel C [--client CODE] [--min-days N] [--note TEXT] [--out PATH]` | Record one reminder for every invoice overdue enough to chase, skipping the ones already asked about today. |
 | `invoice plan INVOICE_ID --agreed-on DAY --first-on DAY --count N [--every-days N] [--note TEXT]` | Put an invoice on a payment schedule and print the dates it promises. |
 | `invoice plans --at DAY [--client CODE] [--out PATH]` | Every live plan, with the installment due next and what is still owed. |
@@ -442,6 +443,7 @@ exits `1` with the instrument code and the date that lapsed (`HB-1100`).
 | `report cashbook --from DAY --to DAY [--out PATH]` | The days that moved money, with the receipts, the refunds and a running figure across the window. |
 | `report collections --from DAY --to DAY [--client CODE] [--out PATH]` | Of what was billed each month, how much has been paid, with the share in basis points. |
 | `report ledger --client CODE --from DAY --to DAY [--out PATH]` | One document per row with the balance running behind it, for a client's accountant. |
+| `report movements --from DAY --to DAY [--client CODE] [--out PATH]` | Every dated charge, credit, allocation, receipt and refund, one row each. |
 | `report forecast --at DAY [--within N] [--out PATH]` | What the open invoices should bring in, week by week, with the overdue money first. |
 | `report maintenance --from DAY --to DAY [--out PATH]` | What each instrument cost to keep working in a window: windows, days out of service and the total in cents. |
 | `report chase --at DAY [--client CODE] [--out PATH]` | Overdue invoices, oldest debt first, with what is still owed, when each was last chased and how many times. |
@@ -1736,6 +1738,14 @@ and paid the same morning reads as a bill and then a payment, never the other wa
 
 Exit: `0`; `2` when the account is unknown, or a day is malformed or the window is reversed.
 
+### `report movements --from DAY --to DAY [--client CODE] [--out PATH]`
+
+The journal the money reports read from. Each bill, void, credit, allocation, receipt, reversal and
+refund is one row on its own day. Charge changes what the client owes, applied moves a receipt to a
+bill, and cash is what reached or left the bank.
+
+Exit: `0`; `2` when a day is malformed or the window ends before it starts.
+
 ### `report tax-by-client --from DAY --to DAY [--client CODE] [--out PATH]`
 
 A tax return is filed for the laboratory, but the questions asked of it are per client: who is
@@ -2254,7 +2264,8 @@ status are recomputed from what remains, the payment holds the money again, and 
 count what is owed stop counting the reversal.
 
 A payment applied to the same invoice more than once is refused rather than guessed at - which
-allocation to undo is a decision the command cannot make for the office.
+allocation to undo is a decision the command cannot make for the office. The refusal lists them,
+and `--allocation ID` names the one to undo.
 
 Exit: `0`; `1` when there is no live allocation to that invoice, or there is more than one;
 `2` when a day, an identifier or the reason is malformed, or the invoice or payment is unknown.
@@ -2593,14 +2604,15 @@ start.
 
 A voided invoice is a document the client was told to ignore, and the work it covered still needs a
 document. This raises the replacement: the same lines in the same positions, at the same quantities
-and prices, with a fresh number from the sequence and a due date that follows the client's terms
-from `--on`.
+and prices, with a fresh number from the sequence and a due date that keeps the
+original length of terms, counted from `--on`. The original tax rate stays, and `--on` cannot be
+before the day the invoice was voided.
 
-Only a voided invoice is reissued. An open one is corrected by crediting it and a paid one is
-history, so both are refused. The replacement is drafted and then issued, which means it passes the
+Only a voided invoice is reissued. An open or paid one is corrected with `invoice correct` or a
+credit note, and the refusal names the steps. The replacement is drafted and then issued, which means it passes the
 account's credit ceiling the same way every other invoice does.
 
-Exit: `0`; `2` when the invoice is unknown, is not voided, has no lines, or the client is on hold.
+Exit: `0`; `2` when the invoice is unknown, is not voided, or has no lines.
 
 ### `invoice write-off-all --client CODE --reason TEXT --issued-on DAY [--dry-run]`
 
@@ -2682,7 +2694,8 @@ is not one of the known routes.
 
 ### `invoice bill-all --period START..END --issue-date DATE [--draft-only] [--dry-run] [--out PATH]`
 
-Runs the month's billing for every active account in one pass, so no account is missed. Three
+Runs the month's billing for every account in one pass, so no account is missed. An account on
+hold or closed since is billed for its released work too, and its row says so. Three
 rules keep it honest: an account with nothing released in the period is skipped with the reason
 in its row rather than given an empty invoice; an account whose credit ceiling the invoice would
 pass keeps its draft, with the refusal in the row, and the run carries on; and each account is
@@ -2697,7 +2710,8 @@ malformed, or `--draft-only` and `--dry-run` are given together.
 ### `invoice list [--client CODE] [--status STATE] [--due-before DAY] [--out PATH]`
 
 The office's first question - which invoices are open - with the balance of each: the number,
-the client, the state, the dates, the total and what is still owed, newest first. `--client`,
+the client, the state, the dates, the total and what is still owed, newest first. Drafts and
+voided invoices are left out unless `--status` asks for them. `--client`,
 `--status` and `--due-before` narrow it, and `--out` writes the list to a delimited file for the
 accountant or the credit controller.
 
@@ -2777,11 +2791,22 @@ courier - as a `surcharge` line on a draft invoice. The net is the sum of the li
 is recomputed at the invoice's own rate and the total follows, so `net + tax = total` keeps
 holding and the invoice cannot drift from its lines.
 
-Only a draft takes a new line: an issued invoice is the document the client received, and a
-charge against it is a new invoice or a credit note, both of which carry a number. The
+On an issued invoice the charge goes out as a separate invoice with its own number, and
+`--taxable` or `--exempt` says whether it carries the tax rate of the first. The
 amount must be positive for the same reason - a negative line is a credit with no number.
 
-Exit: `0`; `2` for an unknown invoice, a non-draft invoice, or a non-positive amount.
+Exit: `0`; `2` for an unknown invoice, an issued invoice without `--taxable` or `--exempt`, or a
+non-positive amount.
+
+### `invoice correct ID --line N [--quantity N] [--description TEXT] --reason TEXT`
+
+Corrects a line of a sent or paid invoice without editing the document. `--quantity` is the new
+total quantity: a lower one credits the difference with its tax and frees the excess cash on its
+receipt, a higher one issues a separate invoice for the difference. Both carry today's date and
+the original price and tax rate. `--description` alone moves no money. `invoice show` lists every
+correction with its day.
+
+Exit: `0`; `1` or `2` when the invoice is a draft or voided, or the line is unknown.
 
 ### `invoice lines ID`
 

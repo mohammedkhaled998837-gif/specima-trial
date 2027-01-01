@@ -23,7 +23,7 @@ VOID_REASONS_SQL = """
            coalesce(sum(i.total_cents), 0) AS voided_cents
     FROM audit_entries a
     LEFT JOIN invoices i ON i.id = a.entity_id
-    WHERE a.action = 'invoice.void'
+    WHERE a.action = 'invoice.void' AND coalesce(i.voided_draft,0)=0
       AND a.at >= ? AND a.at < ?
     GROUP BY month, reason
     ORDER BY month, voided_cents DESC, reason

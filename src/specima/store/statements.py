@@ -25,12 +25,12 @@ March does not move March's closing figure. The statement says what was invoiced
 credited and paid in a window, which is what a client reconciles against.
 """
 
-from datetime import date
 from typing import Any
 
 from specima.clock import parse_date
 from specima.errors import InputError, require_found
 from specima.store.base import Database
+from specima.store.money_days import movements
 from specima.store.reports import day_window
 
 
@@ -50,11 +50,13 @@ def client_statement(
     if end < start:
         raise InputError("the statement ends before it starts", **{"from": since, "to": until})
     client_id = str(client["id"])
-    opening = _outstanding_at(database, client_id, end=start, inclusive=False)
-    invoiced = _invoiced(database, client_id, start, end)
-    credited = _credited(database, client_id, start, end)
-    paid = _paid(database, client_id, start, end)
-    applied = _applied(database, client_id, start, end)
+    journal = movements(database, client_id=client_id, until=end.isoformat())
+    opening = _opening(journal, start.isoformat())
+    period = [m for m in journal if m["day"] >= start.isoformat()]
+    invoiced = sum(m["billed"] for m in period)
+    credited = sum(m["credited"] for m in period)
+    paid = sum(m["cash"] for m in period)
+    applied = sum(m["paid"] for m in period)
     closing = opening + invoiced - credited - paid
     return {
         "client": client["code"],
@@ -70,96 +72,8 @@ def client_statement(
     }
 
 
-def _outstanding_at(database: Database, client_id: str, *, end: date, inclusive: bool) -> int:
-    """What the client owed on a day: every document dated up to it, netted."""
-    boundary = end if inclusive else date.fromordinal(end.toordinal() - 1)
-    return (
-        _invoiced(database, client_id, None, boundary)
-        - _credited(database, client_id, None, boundary)
-        - _paid(database, client_id, None, boundary)
-    )
-
-
-def _sum_over_window(
-    database: Database, sql: str, *, client_id: str, start: date | None, end: date
-) -> int:
-    """Run one windowed sum for a client, with the optional start written once.
-
-    The four terms of a statement differ in the table they read and in nothing else: the
-    client, the last day and the optional first day are the same three parameters every
-    time. Writing them once keeps the four queries the four queries they are.
-    """
-    boundary = end.isoformat()
-    opening = None if start is None else start.isoformat()
-    row = database.query_one(sql, (client_id, boundary, opening, opening))
-    return 0 if row is None else int(str(row["total"]))
-
-
-def _invoiced(database: Database, client_id: str, start: date | None, end: date) -> int:
-    return _sum_over_window(
-        database,
-        """
-        SELECT coalesce(sum(total_cents), 0) AS total
-        FROM invoices
-        WHERE client_id = ? AND status <> 'void'
-          AND issue_date <= ?
-          AND (? IS NULL OR issue_date >= ?)
-        """,
-        client_id=client_id,
-        start=start,
-        end=end,
-    )
-
-
-def _applied(database: Database, client_id: str, start: date | None, end: date) -> int:
-    """How much of the money received in the window reached an invoice."""
-    return _sum_over_window(
-        database,
-        """
-        SELECT coalesce(sum(a.amount_cents), 0) AS total
-        FROM payment_allocations a
-        JOIN payments p ON p.id = a.payment_id
-        WHERE p.client_id = ? AND p.status <> 'reversed'
-          AND p.received_on <= ?
-          AND (? IS NULL OR p.received_on >= ?)
-        """,
-        client_id=client_id,
-        start=start,
-        end=end,
-    )
-
-
-def _credited(database: Database, client_id: str, start: date | None, end: date) -> int:
-    return _sum_over_window(
-        database,
-        """
-        SELECT coalesce(sum(cn.amount_cents), 0) AS total
-        FROM credit_notes cn
-        JOIN invoices i ON i.id = cn.invoice_id
-        WHERE i.client_id = ?
-          AND cn.issued_on <= ?
-          AND (? IS NULL OR cn.issued_on >= ?)
-        """,
-        client_id=client_id,
-        start=start,
-        end=end,
-    )
-
-
-def _paid(database: Database, client_id: str, start: date | None, end: date) -> int:
-    return _sum_over_window(
-        database,
-        """
-        SELECT coalesce(sum(amount_cents), 0) AS total
-        FROM payments
-        WHERE client_id = ? AND status <> 'reversed'
-          AND received_on <= ?
-          AND (? IS NULL OR received_on >= ?)
-        """,
-        client_id=client_id,
-        start=start,
-        end=end,
-    )
+def _opening(journal: list[Any], start: str) -> int:
+    return sum(m["billed"] - m["credited"] - m["cash"] for m in journal if m["day"] < start)
 
 
 def client_ledger(
@@ -184,60 +98,27 @@ def client_ledger(
     )
     start, end = day_window(since, until)
     client_id = str(client["id"])
-    opening = _outstanding_at(database, client_id, end=parse_date(start), inclusive=False)
-    rows: list[dict[str, Any]] = []
-    for invoice in database.query_all(
-        """
-        SELECT number, issue_date AS day, total_cents AS amount
-        FROM invoices
-        WHERE client_id = ? AND status NOT IN ('draft', 'void')
-          AND issue_date >= ? AND issue_date <= ?
-        """,
-        (client_id, start, end),
-    ):
-        rows.append(
-            {
-                "day": str(invoice["day"]),
-                "document": str(invoice["number"]),
-                "kind": "invoice",
-                "amount_cents": int(str(invoice["amount"])),
-            }
-        )
-    for note in database.query_all(
-        """
-        SELECT c.number AS number, c.issued_on AS day, c.amount_cents AS amount
-        FROM credit_notes c
-        JOIN invoices i ON i.id = c.invoice_id
-        WHERE i.client_id = ? AND c.issued_on >= ? AND c.issued_on <= ?
-        """,
-        (client_id, start, end),
-    ):
-        rows.append(
-            {
-                "day": str(note["day"]),
-                "document": str(note["number"]),
-                "kind": "credit",
-                "amount_cents": -int(str(note["amount"])),
-            }
-        )
-    for payment in database.query_all(
-        """
-        SELECT reference, received_on AS day, amount_cents AS amount
-        FROM payments
-        WHERE client_id = ? AND status <> 'reversed'
-          AND received_on >= ? AND received_on <= ?
-        """,
-        (client_id, start, end),
-    ):
-        rows.append(
-            {
-                "day": str(payment["day"]),
-                "document": str(payment["reference"]),
-                "kind": "payment",
-                "amount_cents": -int(str(payment["amount"])),
-            }
-        )
-    order = {"invoice": 0, "credit": 1, "payment": 2}
+    journal = movements(database, client_id=client_id, until=end)
+    opening = _opening(journal, start)
+    rows: list[dict[str, Any]] = [
+        {
+            "day": m["day"],
+            "document": m["document"],
+            "kind": m["kind"],
+            "amount_cents": m["billed"] - m["credited"] - m["cash"],
+        }
+        for m in journal
+        if m["day"] >= start and m["kind"] not in ("apply", "unapply")
+    ]
+    order = {
+        "invoice": 0,
+        "credit": 1,
+        "payment": 2,
+        "void": 3,
+        "reverse": 4,
+        "refund": 5,
+        "transfer": 6,
+    }
     rows.sort(key=lambda row: (row["day"], order[row["kind"]], row["document"]))
     running = opening
     for row in rows:

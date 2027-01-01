@@ -37,6 +37,7 @@ def _late_invoice(database: Database) -> str:
 
 def test_the_candidate_owes_what_is_left_after_the_credit(database: Database) -> None:
     invoice_id = _late_invoice(database)
+    database.clock = CLOCK.advance(days=180)
     BillingRepository(database).credit_note(
         actor="nour",
         invoice_id=invoice_id,

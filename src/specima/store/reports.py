@@ -280,6 +280,17 @@ def window(since: str, until: str) -> tuple[str, str]:
     return start, end
 
 
+def posting_window(since: str, until: str) -> tuple[str, str]:
+    """Convert a half-open instant interval to inclusive midnight posting days."""
+    if len(since) == len(until) == 10:
+        return day_window(since, until)
+    start, end = window(since, until)
+    return (
+        start[:10] if start[11:] == "00:00:00Z" else day_after(start[:10]),
+        day_before(end[:10]) if end[11:] == "00:00:00Z" else end[:10],
+    )
+
+
 QUARTER_MONTHS = 3
 
 
@@ -342,10 +353,9 @@ def day_window(since: str, until: str) -> tuple[str, str]:
     return start, end
 
 
-ISSUED_IN_WINDOW = """FROM invoices i
+ISSUED_IN_WINDOW = """FROM bill_postings i
     JOIN clients c ON c.id = i.client_id
-    WHERE i.status IN ('issued', 'part_paid', 'paid')
-      AND substr(i.issue_date, 1, 10) BETWEEN ? AND ?
+    WHERE substr(i.issue_date, 1, 10) BETWEEN ? AND ?
       AND (? IS NULL OR c.id = ?)"""
 
 
@@ -354,7 +364,8 @@ WRITTEN_OFF_IN_WINDOW = """FROM audit_entries a
     JOIN clients c ON c.id = i.client_id
     JOIN credit_notes cn ON cn.id = (SELECT cn2.id FROM credit_notes cn2
                                      WHERE cn2.invoice_id = i.id
-                                     ORDER BY cn2.issued_on DESC, cn2.amount_cents DESC LIMIT 1)"""
+                                     ORDER BY cn2.write_off DESC,cn2.issued_on DESC,
+                                              cn2.amount_cents DESC LIMIT 1)"""
 
 
 def month_windows(since: str, until: str) -> list[tuple[str, str]]:

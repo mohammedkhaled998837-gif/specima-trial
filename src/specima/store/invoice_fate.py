@@ -14,14 +14,14 @@ and it is read before the credit it leaves: the invoice is written off, not mere
 from typing import Any
 
 from specima.store.base import Database
+from specima.store.money_days import as_of
 from specima.store.reports import scope_and_rows
 
 FATE_SQL = """
     SELECT substr(i.issue_date, 1, 7) AS month,
            CASE
                WHEN i.status = 'void' THEN 'voided'
-               WHEN EXISTS (SELECT 1 FROM audit_entries a
-                            WHERE a.action = 'invoice.write_off' AND a.entity_id = i.id)
+               WHEN EXISTS (SELECT 1 FROM credit_notes n WHERE n.write_off=1 AND n.invoice_id=i.id)
                    THEN 'written off'
                WHEN i.paid_cents >= i.total_cents THEN 'paid'
                WHEN i.paid_cents > 0 THEN 'part paid'
@@ -48,7 +48,7 @@ def invoice_fate(
         database, since=since, until=until, client_code=client_code
     )
     month_totals: dict[str, int] = {}
-    for row in database.query_all(FATE_SQL, (start, end, client_id, client_id)):
+    for row in as_of(database, end, FATE_SQL, (start, end, client_id, client_id)):
         value = int(str(row["value_cents"] or 0))
         month = str(row["month"])
         month_totals[month] = month_totals.get(month, 0) + value

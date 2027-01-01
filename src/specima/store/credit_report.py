@@ -26,7 +26,7 @@ def credit_notes_in_window(
 ) -> list[dict[str, Any]]:
     """Every credit note issued inside the window, oldest first, with its reason."""
     start, end = day_window(since, until)
-    clauses = ["i.status <> 'void'", "c.issued_on >= ?", "c.issued_on <= ?"]
+    clauses = ["c.issued_on >= ?", "c.issued_on <= ?"]
     parameters: list[object] = [start, end]
     if client_code is not None:
         clauses.append("i.client_id = ?")
@@ -36,7 +36,7 @@ def credit_notes_in_window(
         SELECT c.number AS number, c.issued_on AS issued_on, c.reason AS reason,
                c.amount_cents AS amount_cents, c.net_cents AS net_cents,
                c.tax_cents AS tax_cents, i.number AS invoice, cl.code AS client
-        FROM credit_notes c
+        FROM credit_postings c
         JOIN invoices i ON i.id = c.invoice_id
         JOIN clients cl ON cl.id = i.client_id
         WHERE {" AND ".join(clauses)}

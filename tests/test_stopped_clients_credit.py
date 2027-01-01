@@ -31,6 +31,7 @@ def test_the_stopped_account_owes_the_credited_balance(database: Database) -> No
         """,
         (invoice_id, CLIENT, NOW, NOW),
     )
+    database.clock = CLOCK.advance(days=220)
     BillingRepository(database).credit_note(
         actor="nour",
         invoice_id=invoice_id,

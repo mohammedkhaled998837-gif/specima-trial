@@ -12,7 +12,8 @@ the report honest about the quotes still out rather than quietly dropping them.
 from typing import Any
 
 from specima.store.base import Database
-from specima.store.reports import day_before, day_window
+from specima.store.money_days import as_of
+from specima.store.reports import day_window
 
 RESPONSE_SQL = """
     WITH issued AS (
@@ -21,6 +22,7 @@ RESPONSE_SQL = """
                q.issue_date AS issue_date,
                (SELECT max(a.at) FROM audit_entries a
                 WHERE a.entity_id = q.id AND a.action IN ('quote.accept', 'quote.decline')
+                AND substr(a.at,1,10)<=(SELECT day FROM cutoff)
                ) AS decided_at
         FROM quotes q
         WHERE q.issue_date >= ? AND q.issue_date <= ?
@@ -50,7 +52,7 @@ def quote_response(database: Database, *, since: str, until: str) -> list[dict[s
     """Per client over the quotes issued in the window: decided, waiting, mean and worst days."""
     start, end = day_window(since, until)
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(RESPONSE_SQL, (start, day_before(end))):
+    for row in as_of(database, end, RESPONSE_SQL, (start, end)):
         rows.append(
             {
                 "client": str(row["client"]),

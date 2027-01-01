@@ -15,6 +15,7 @@ from typing import Any
 from specima.clock import parse_date
 from specima.errors import InputError
 from specima.store.base import Database
+from specima.store.money_days import as_of
 
 QUOTE_SQL = """
     SELECT q.number AS number, q.issue_date AS issued_on, q.valid_until AS valid_until,
@@ -29,7 +30,7 @@ QUOTE_SQL = """
 
 def _rows(database: Database, start: str, end: str, moment: date) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(QUOTE_SQL, (start, end)):
+    for row in as_of(database, moment.isoformat(), QUOTE_SQL, (start, end)):
         valid_until = parse_date(str(row["valid_until"])[:10])
         rows.append(
             {

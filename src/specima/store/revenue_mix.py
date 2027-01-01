@@ -5,38 +5,33 @@ instrument for or what to quote next, and a revenue report per client answers th
 Two readings of the same invoice lines: which method the work was, and what kind of charge the
 line was - the test itself, a rush, a surcharge, or a credit.
 
-A draft was never sent and a voided invoice was never owed, so neither counts; a credit line is
-reported with the others rather than netted off, because a credit is a fact about the month and
-the net is already the invoice total.
+Issued lines add their saved amounts on the day of issue. A void subtracts
+the same amounts on the day of cancellation. Drafts have no postings.
 """
 
 from typing import Any
 
 from specima.store.base import Database
-from specima.store.reports import window
+from specima.store.reports import posting_window
 
 BY_METHOD_SQL = """
-    SELECT m.code AS method, m.name AS name, count(*) AS lines,
+    SELECT m.code AS method, m.name AS name, sum(l.units) AS lines,
            sum(l.quantity) AS tests, coalesce(sum(l.amount_cents), 0) AS amount_cents
-    FROM invoice_lines l
-    JOIN invoices i ON i.id = l.invoice_id
+    FROM line_postings l
     JOIN sample_tests t ON t.id = l.sample_test_id
     JOIN method_analytes ma ON ma.id = t.method_analyte_id
     JOIN methods m ON m.id = ma.method_id
-    WHERE i.status NOT IN ('draft', 'void')
-      AND l.kind = 'test'
-      AND i.issue_date >= ? AND i.issue_date <= ?
+    WHERE l.kind = 'test'
+      AND l.issue_date >= ? AND l.issue_date <= ?
     GROUP BY m.id
     ORDER BY amount_cents DESC, m.code
 """
 
 BY_KIND_SQL = """
-    SELECT l.kind AS kind, count(*) AS lines,
+    SELECT l.kind AS kind, sum(l.units) AS lines,
            coalesce(sum(l.amount_cents), 0) AS amount_cents
-    FROM invoice_lines l
-    JOIN invoices i ON i.id = l.invoice_id
-    WHERE i.status NOT IN ('draft', 'void')
-      AND i.issue_date >= ? AND i.issue_date <= ?
+    FROM line_postings l
+    WHERE l.issue_date >= ? AND l.issue_date <= ?
     GROUP BY l.kind
     ORDER BY amount_cents DESC, l.kind
 """
@@ -59,7 +54,7 @@ def revenue_by_method(
     and is counted in :func:`revenue_by_kind` instead, so the two reports answer different
     questions.
     """
-    start, end = window(since, until)
+    start, end = posting_window(since, until)
     rows = [
         {
             "method": str(row["method"]),
@@ -76,7 +71,7 @@ def revenue_by_method(
 
 def revenue_by_kind(database: Database, *, since: str, until: str) -> list[dict[str, Any]]:
     """What each kind of line came to: the tests, the rush, the surcharge, the credit."""
-    start, end = window(since, until)
+    start, end = posting_window(since, until)
     rows = [
         {
             "kind": str(row["kind"]),

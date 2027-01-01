@@ -21,14 +21,13 @@ BASIS_POINTS = 10_000
 GAP_SQL = """
     SELECT c.code AS client,
            c.name AS name,
-           count(*) AS quotes,
-           coalesce(sum(q.total_cents), 0) AS quoted_cents,
+           sum(i.units) AS quotes,
+           coalesce(sum(i.units*q.total_cents), 0) AS quoted_cents,
            coalesce(sum(i.total_cents), 0) AS invoiced_cents
-    FROM invoices i
-    JOIN quotes q ON q.id = i.quote_id
+    FROM bill_postings i JOIN invoices source ON source.id=i.id
+    JOIN quotes q ON q.id = source.quote_id
     JOIN clients c ON c.id = i.client_id
-    WHERE i.status NOT IN ('void', 'draft')
-      AND substr(i.issue_date, 1, 10) BETWEEN ? AND ?
+    WHERE substr(i.issue_date, 1, 10) BETWEEN ? AND ?
       AND (? IS NULL OR c.id = ?)
     GROUP BY c.id
     ORDER BY c.code

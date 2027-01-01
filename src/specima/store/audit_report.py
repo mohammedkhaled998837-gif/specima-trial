@@ -27,13 +27,21 @@ MONEY_ACTIONS = (
     "payment.allocate",
     "payment.reverse",
     "payment.refund",
+    "payment.unapply",
+    "payment.transfer",
+    "invoice.correct",
 )
 
 AMOUNT_KEYS = ("amount_cents", "outstanding_cents")
 
 
 def money_changes(
-    database: Database, *, since: str, until: str, actor: str | None = None
+    database: Database,
+    *,
+    since: str,
+    until: str,
+    actor: str | None = None,
+    client_code: str | None = None,
 ) -> list[dict[str, Any]]:
     """Every money change recorded inside the window, oldest first.
 
@@ -44,10 +52,23 @@ def money_changes(
     start, end = day_window(since, until)
     clauses = [
         "action IN (" + ", ".join("?" for _ in MONEY_ACTIONS) + ")",
+        """NOT (action='invoice.void' AND EXISTS(SELECT 1 FROM invoices i
+                 WHERE i.id=audit_entries.entity_id AND i.voided_draft=1))""",
         "substr(at, 1, 10) >= ?",
         "substr(at, 1, 10) <= ?",
     ]
     parameters: list[object] = [*MONEY_ACTIONS, start, end]
+    if client_code:
+        clauses.append("""EXISTS (SELECT 1 FROM clients c WHERE c.code=? AND (
+            c.id=(SELECT client_id FROM invoices WHERE id=audit_entries.entity_id)
+            OR c.code=coalesce((
+                SELECT json_extract(t.before_json,'$.client') FROM audit_entries t
+                WHERE t.action='payment.transfer' AND t.entity_id=audit_entries.entity_id
+                AND t.rowid>audit_entries.rowid ORDER BY t.rowid LIMIT 1),
+                (SELECT owner.code FROM payments p JOIN clients owner ON owner.id=p.client_id
+                 WHERE p.id=audit_entries.entity_id))
+            OR (action='payment.transfer' AND c.code=json_extract(before_json,'$.client'))))""")
+        parameters.append(client_code.strip().upper())
     if actor is not None:
         clauses.append("actor = ?")
         parameters.append(actor.strip())

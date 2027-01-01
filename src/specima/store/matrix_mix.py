@@ -33,21 +33,18 @@ MIX_SQL = """
         GROUP BY i.matrix
     ),
     billed AS (
-        SELECT i.matrix AS matrix, sum(l.amount_cents) AS billed_cents
-        FROM intake i
-        JOIN sample_tests t ON t.sample_id = i.sample_id
-        JOIN invoice_lines l ON l.sample_test_id = t.id
-        JOIN invoices v ON v.id = l.invoice_id
-        WHERE l.kind = 'test' AND v.status <> 'void'
-        GROUP BY i.matrix
-    )
-    SELECT counted.matrix AS matrix,
-           counted.samples AS samples,
-           counted.tests AS tests,
-           coalesce(billed.billed_cents, 0) AS billed_cents
-    FROM counted
-    LEFT JOIN billed ON billed.matrix = counted.matrix
-    ORDER BY counted.matrix
+        SELECT s.matrix,sum(l.amount_cents) AS billed_cents
+        FROM line_postings l JOIN sample_tests t ON t.id=l.sample_test_id
+        JOIN samples s ON s.id=t.sample_id
+        WHERE l.kind='test' AND l.issue_date BETWEEN ? AND ?
+        GROUP BY s.matrix
+    ),
+    categories AS (SELECT matrix FROM counted UNION SELECT matrix FROM billed)
+    SELECT k.matrix,coalesce(c.samples,0) AS samples,coalesce(c.tests,0) AS tests,
+           coalesce(b.billed_cents,0) AS billed_cents
+    FROM categories k LEFT JOIN counted c ON c.matrix=k.matrix
+    LEFT JOIN billed b ON b.matrix=k.matrix
+    ORDER BY k.matrix
 """
 
 
@@ -56,7 +53,7 @@ def matrix_mix(database: Database, *, since: str, until: str) -> list[dict[str, 
     start, end = day_window(since, until)
     collected: list[dict[str, Any]] = []
     total_billed = 0
-    for row in database.query_all(MIX_SQL, (start, end)):
+    for row in database.query_all(MIX_SQL, (start, end, start, end)):
         samples = int(str(row["samples"] or 0))
         tests = int(str(row["tests"] or 0))
         billed = int(str(row["billed_cents"] or 0))

@@ -16,19 +16,20 @@ from typing import Any
 
 from specima.errors import RuleViolation
 from specima.store.billing import BillingRepository
+from specima.store.money_days import money_day
 from specima.store.reports import day_window
 
-ACTIVE_CLIENTS = "SELECT id, code, name FROM clients WHERE status = 'active' ORDER BY code"
+ACCOUNTS = "SELECT id, code, name, status FROM clients ORDER BY code"
 
 
 def _accounts(billing: BillingRepository) -> list[Any]:
-    return billing.database.query_all(ACTIVE_CLIENTS)
+    return billing.database.query_all(ACCOUNTS)
 
 
 def preview_period(
     billing: BillingRepository, *, period_start: str, period_end: str, issue_date: str
 ) -> list[dict[str, Any]]:
-    """What each active account would be billed for the period, writing nothing.
+    """What each account would be billed for the period, writing nothing.
 
     The period is read once here, so a reversed period or a malformed day is refused
     before any account is looked at.
@@ -68,7 +69,7 @@ def bill_period(
     issue_date: str,
     issue: bool = True,
 ) -> list[dict[str, Any]]:
-    """Build the period's invoice for every active account, and issue it unless told not to.
+    """Build the period's invoice for every account, and issue it unless told not to.
 
     Each account is its own transaction: a client that refuses - nothing to bill, or a
     ceiling the invoice would pass - leaves its neighbours' invoices committed and keeps
@@ -76,6 +77,8 @@ def bill_period(
     owed whether or not the office may ask for it today.
     """
     start, end = day_window(period_start, period_end)
+    if issue:
+        money_day(billing.database, issue_date, "an invoice issue")
     rows: list[dict[str, Any]] = []
     for client in _accounts(billing):
         client_id = str(client["id"])
@@ -137,6 +140,9 @@ def _row(
     total_cents: int = 0,
     note: str = "",
 ) -> dict[str, Any]:
+    if client["status"] != "active":
+        state = str(client["status"]).replace("_", " ")
+        note = f"account {state}" + (f" - {note}" if note else "")
     return {
         "client": str(client["code"]),
         "name": str(client["name"]),

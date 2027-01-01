@@ -38,6 +38,8 @@ def test_a_fee_is_listed_against_the_invoice_it_was_charged_for(database: Databa
     fee = BillingRepository(database).late_fee_invoice(
         actor="nour", invoice_id=invoice_id, as_of="2026-03-11", rate_bp=1_200
     )
+    assert late_fees(database, since="2026-03-01", until="2026-03-31") == []
+    BillingRepository(database).issue_invoice(actor="desk", invoice_id=fee.id)
     rows = late_fees(database, since="2026-03-01", until="2026-03-31")
     assert len(rows) == 1
     assert rows[0]["charged_for"] == "INV-1"
@@ -49,9 +51,11 @@ def test_a_fee_is_listed_against_the_invoice_it_was_charged_for(database: Databa
 
 def test_the_window_is_read_on_the_day_the_fee_was_charged(database: Database) -> None:
     invoice_id = _invoice(database, suffix="2", due="2026-02-01")
-    BillingRepository(database).late_fee_invoice(
+    fee = BillingRepository(database).late_fee_invoice(
         actor="nour", invoice_id=invoice_id, as_of="2026-03-11", rate_bp=1_200
     )
+    assert late_fees(database, since="2026-03-01", until="2026-03-31") == []
+    BillingRepository(database).issue_invoice(actor="desk", invoice_id=fee.id)
     assert late_fees(database, since="2026-01-01", until="2026-02-28") == []
     assert len(late_fees(database, since="2026-03-01", until="2026-03-31")) == 1
 
@@ -68,7 +72,9 @@ def test_a_client_nobody_has_charged_shows_nothing(database: Database) -> None:
         (other, NOW, NOW),
     )
     invoice_id = _invoice(database, suffix="3", due="2026-03-01")
-    BillingRepository(database).late_fee_invoice(
+    fee = BillingRepository(database).late_fee_invoice(
         actor="nour", invoice_id=invoice_id, as_of="2026-03-11", rate_bp=1_200
     )
+    assert late_fees(database, since="2026-03-01", until="2026-03-31") == []
+    BillingRepository(database).issue_invoice(actor="desk", invoice_id=fee.id)
     assert late_fees(database, since="2026-03-01", until="2026-03-31", client_code="OT-2") == []

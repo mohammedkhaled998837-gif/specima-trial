@@ -15,14 +15,14 @@ from __future__ import annotations
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
-from specima.clock import parse_date
 from specima.domain.balance import outstanding_cents, split_tax, status_after_money
 from specima.domain.state import advance
 from specima.errors import InputError, RuleViolation, StateError, require_found
 from specima.ids import new_id, validate_id
-from specima.money import format_cents_plain, parse_cents
+from specima.money import apply_basis_points, format_cents_plain, parse_cents
 from specima.store.base import Database
 from specima.store.billing_contract import Billing
+from specima.store.money_days import correction_steps, money_day
 from specima.store.validation import require_text
 
 if TYPE_CHECKING:  # the invoice record lives beside the repository that returns it
@@ -40,6 +40,8 @@ def credit_note(
     reason: str,
     issued_on: str,
     line_position: int | None = None,
+    write_off_note: bool = False,
+    discount_bp: int | None = None,
 ) -> Invoice:
     """Credit part of an open invoice back to the client.
 
@@ -56,20 +58,33 @@ def credit_note(
     settled rather than still showing up as receivable.
     """
     invoice = payments.get_invoice(invoice_id)
-    cents = _refuse_what_cannot_be_credited(invoice=invoice, amount=amount)
+    issued = money_day(payments.database, issued_on, "a credit")
+    cents = _refuse_what_cannot_be_credited(
+        invoice=invoice, amount=amount, steps=correction_steps(payments.database, invoice_id)
+    )
     line_id = None
     if line_position is not None:
         line_id = _refuse_what_cannot_be_credited_on_a_line(
             payments, invoice_id=invoice_id, position=line_position, cents=cents
         )
-    number, net, tax = _write_note(
+    net, tax = _credit_split(payments, invoice, cents, line_id)
+    cents = net + tax
+    if cents > invoice.outstanding_cents:
+        raise RuleViolation(
+            "the credit is larger than the invoice balance. "
+            + correction_steps(payments.database, invoice_id)
+        )
+    number = _write_note(
         payments,
         invoice_id=invoice_id,
         cents=cents,
         reason=reason,
-        issued=parse_date(issued_on),
-        tax_rate_bp=int(invoice.tax_rate_bp),
+        issued=issued,
+        net=net,
+        tax=tax,
         line_id=line_id,
+        write_off_note=write_off_note,
+        discount_bp=discount_bp,
     )
     credited = _rebalance(payments, invoice=invoice, invoice_id=invoice_id, cents=cents)
     payments.audit.record(
@@ -90,7 +105,7 @@ def credit_note(
     return payments.get_invoice(invoice_id)
 
 
-def _refuse_what_cannot_be_credited(*, invoice: Any, amount: str) -> int:
+def _refuse_what_cannot_be_credited(*, invoice: Any, amount: str, steps: str) -> int:
     """The amount a credit may take, or the reason it may take nothing.
 
     Asked in the order that matters: a closed invoice takes no credit whatever the
@@ -98,13 +113,13 @@ def _refuse_what_cannot_be_credited(*, invoice: Any, amount: str) -> int:
     invoice never promised.
     """
     if invoice.status not in {"issued", "part_paid"}:
-        raise StateError("only an open invoice can be credited", state=invoice.status)
+        raise StateError("only an open invoice can be credited. " + steps, state=invoice.status)
     cents = parse_cents(amount)
     if cents <= 0:
         raise InputError("a credit must be positive", amount=amount)
     if cents > invoice.outstanding_cents:
         raise RuleViolation(
-            "the credit is larger than the invoice balance",
+            "the credit is larger than the invoice balance. " + steps,
             outstanding_cents=invoice.outstanding_cents,
         )
     return cents
@@ -132,7 +147,7 @@ def _refuse_what_cannot_be_credited_on_a_line(
         line_position=position,
     )
     already = payments.database.scalar(
-        "SELECT coalesce(sum(amount_cents), 0) FROM credit_notes WHERE invoice_line_id = ?",
+        "SELECT coalesce(sum(net_cents), 0) FROM credit_notes WHERE invoice_line_id = ?",
         (line["id"],),
     )
     left = int(str(line["amount_cents"])) - int(str(already or 0))
@@ -147,6 +162,27 @@ def _refuse_what_cannot_be_credited_on_a_line(
     return str(line["id"])
 
 
+def _credit_split(
+    payments: Billing, invoice: Invoice, cents: int, line_id: str | None
+) -> tuple[int, int]:
+    """Line amounts are net. A final note takes the precise remaining rounding cents."""
+    used = payments.database.scalar(
+        "SELECT sum(net_cents) FROM credit_notes WHERE invoice_id=?", (invoice.id,)
+    )
+    left = invoice.net_cents - int(str(used or 0))
+    gross = invoice.total_cents - invoice.credited_cents
+    if line_id is None:
+        if cents == gross:
+            return left, gross - left
+        net, _ = split_tax(cents, invoice.tax_rate_bp)
+        net = min(left, max(net, cents - (gross - left)))
+        return net, cents - net
+    if cents > left:
+        raise RuleViolation("the credit is larger than the remaining net balance")
+    tax = gross - left - apply_basis_points(left - cents, invoice.tax_rate_bp)
+    return cents, max(0, min(gross - left, tax))
+
+
 def _write_note(
     payments: Billing,
     *,
@@ -154,22 +190,24 @@ def _write_note(
     cents: int,
     reason: str,
     issued: date,
-    tax_rate_bp: int,
+    net: int,
+    tax: int,
     line_id: str | None = None,
-) -> tuple[str, int, int]:
+    write_off_note: bool = False,
+    discount_bp: int | None = None,
+) -> str:
     """Write the credit note and return its number, its net and its tax.
 
     The credit is split into net and tax at the invoice's rate, so the tax a credit
     reverses is the tax the invoice charged rather than a rate chosen here.
     """
     number = payments._next_number("credit_notes", "CRN", issued)
-    net, tax = split_tax(cents, tax_rate_bp)
     payments.database.execute(
         """
         INSERT INTO credit_notes (
             id, number, invoice_id, reason, amount_cents, net_cents, tax_cents,
-            issued_on, created_at, invoice_line_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            issued_on, created_at, invoice_line_id, write_off, discount_bp
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             new_id("crn", clock=payments.database.clock),
@@ -182,9 +220,11 @@ def _write_note(
             issued.isoformat(),
             payments.database.now_text(),
             line_id,
+            int(write_off_note),
+            discount_bp,
         ),
     )
-    return number, net, tax
+    return number
 
 
 def _rebalance(payments: Billing, *, invoice: Any, invoice_id: str, cents: int) -> int:
@@ -267,6 +307,7 @@ def write_off(
         amount=format_cents_plain(owed),
         reason=reason,
         issued_on=issued_on,
+        write_off_note=True,
     )
     payments.audit.record(
         actor=actor,
@@ -299,6 +340,7 @@ def write_off_client(
     so one refusal does not undo the ones already written.
     """
 
+    money_day(billing.database, issued_on, "a write-off")
     rows = billing.database.query_all(
         """
         SELECT i.id AS id, i.number AS number, i.status AS status,

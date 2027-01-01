@@ -20,6 +20,7 @@ from specima.records import record
 from specima.store.base import Database
 from specima.store.billing_contract import Billing
 from specima.store.clients import require_client_allows
+from specima.store.money_days import correction_steps, money_day
 
 if TYPE_CHECKING:  # the invoice record lives beside the repository that returns it
     from specima.store.billing import Invoice
@@ -72,7 +73,7 @@ def draft_invoice(
     The preview and the build read the same draft, so what a clerk is shown is
     what the invoice will say; there is no second calculation to drift.
     """
-    client = require_client_allows(invoices.database, client_id=client_id, purpose="document")
+    client = require_client_allows(invoices.database, client_id=client_id, purpose="billing")
     start = parse_date(period_start)
     end = parse_date(period_end)
     if end < start:
@@ -81,9 +82,20 @@ def draft_invoice(
     rows = invoices.database.query_all(
         """
         SELECT st.id AS id, st.price_cents AS price_cents, st.rush AS rush,
-               coalesce(pli.rush_surcharge_bp, 0) AS rush_bp
+               prior.tax_rate_bp AS prior_rate,old.unit_price_cents AS prior_price,
+               coalesce(st.agreed_rush_bp, (SELECT pli.rush_surcharge_bp FROM price_list_items pli
+                JOIN price_lists pl ON pl.id = pli.price_list_id
+                WHERE pl.client_id = s.client_id AND pli.method_analyte_id = st.method_analyte_id
+                  AND pl.effective_from <= substr(s.collected_at,1,10)
+                  AND (pl.effective_to IS NULL OR pl.effective_to >= substr(s.collected_at,1,10))
+                ORDER BY pl.effective_from DESC LIMIT 1), 0) AS rush_bp
         FROM sample_tests st
         JOIN samples s ON s.id = st.sample_id
+        LEFT JOIN invoice_lines old ON old.id=(
+            SELECT l.id FROM invoice_lines l JOIN invoices v ON v.id=l.invoice_id
+            WHERE l.sample_test_id=st.id AND v.voided_draft=0
+            ORDER BY v.voided_on DESC,v.rowid DESC LIMIT 1)
+        LEFT JOIN invoices prior ON prior.id=old.invoice_id
         JOIN results r ON r.sample_test_id = st.id
         -- The first release earned the fee, also while a correction is being checked.
         JOIN audit_entries released ON released.rowid = (
@@ -92,29 +104,30 @@ def draft_invoice(
               AND a.action = 'result.release'
             ORDER BY a.at, a.rowid LIMIT 1
         )
-        JOIN method_analytes ma ON ma.id = st.method_analyte_id
-        LEFT JOIN price_lists pl
-               ON pl.client_id = s.client_id
-              AND pl.effective_from <= ?
-              AND (pl.effective_to IS NULL OR pl.effective_to >= ?)
-        LEFT JOIN price_list_items pli
-               ON pli.price_list_id = pl.id
-              AND pli.method_analyte_id = ma.id
         WHERE s.client_id = ? AND st.status = 'released'
           AND substr(released.at, 1, 10) BETWEEN ? AND ?
           AND NOT EXISTS (
               SELECT 1
-              FROM invoice_lines il
+              FROM billed_work il
               JOIN invoices carried ON carried.id = il.invoice_id
               WHERE il.sample_test_id = st.id AND carried.status <> 'void'
           )
         ORDER BY released.at, st.id
         """,
-        (issued.isoformat(), issued.isoformat(), client_id, start.isoformat(), end.isoformat()),
+        (client_id, start.isoformat(), end.isoformat()),
     )
     if not rows:
+        existing = invoices.database.query_all(
+            "SELECT id,number FROM invoices WHERE client_id=? AND status<>'void'"
+            " AND period_start=? AND period_end=? ORDER BY number",
+            (client_id, period_start, period_end),
+        )
+        hints = " ".join(
+            f"{r['number']} " + correction_steps(invoices.database, r["id"]) for r in existing
+        )
         raise RuleViolation(
-            "nothing released in this period to invoice",
+            "nothing released in this period to invoice. "
+            + (hints or "Check report unbilled --at " + period_end),
             client_id=client_id,
             period_start=start.isoformat(),
             period_end=end.isoformat(),
@@ -122,12 +135,24 @@ def draft_invoice(
     lines = tuple(
         (
             str(row["id"]),
-            _line_amount(int(row["price_cents"]), bool(row["rush"]), int(row["rush_bp"])),
+            int(row["prior_price"])
+            if row["prior_price"] is not None
+            else _line_amount(int(row["price_cents"]), bool(row["rush"]), int(row["rush_bp"])),
         )
         for row in rows
     )
     net = sum(amount for _, amount in lines)
-    tax = apply_basis_points(net, int(client["tax_rate_bp"]))
+    rates = {
+        int(row["prior_rate"] if row["prior_rate"] is not None else client["tax_rate_bp"])
+        for row in rows
+    }
+    if len(rates) > 1:
+        raise RuleViolation(
+            "Different tax rates. Use invoice reissue for each voided bill "
+            "before building the remaining work."
+        )
+    rate = rates.pop()
+    tax = apply_basis_points(net, rate)
     return InvoiceDraft(
         client_code=str(client["code"]),
         client_name=str(client["name"]),
@@ -136,7 +161,7 @@ def draft_invoice(
         issue_date=issued.isoformat(),
         due_date=(issued + timedelta(days=int(client["payment_terms_days"]))).isoformat(),
         net_cents=net,
-        tax_rate_bp=int(client["tax_rate_bp"]),
+        tax_rate_bp=rate,
         tax_cents=tax,
         total_cents=net + tax,
         lines=lines,
@@ -207,6 +232,14 @@ def build_invoice(
                 amount,
             ),
         )
+    invoices.database.execute(
+        """INSERT INTO rebuilt_work(invoice_id,source_id,sample_test_id)
+        SELECT current.invoice_id,old.invoice_id,current.sample_test_id FROM invoice_lines current
+        JOIN billed_work old ON current.sample_test_id=old.sample_test_id
+        JOIN invoices v ON v.id=old.invoice_id
+        WHERE current.invoice_id=? AND v.voided_draft=0""",
+        (invoice_id,),
+    )
     invoice = invoices.get_invoice(invoice_id)
     invoices.audit.record(
         actor=actor,
@@ -241,7 +274,7 @@ def redated(database: Database, *, invoice: Invoice, issued_on: str) -> tuple[st
         client_id=invoice.client_id,
     )
     day = parse_date(issued_on)
-    today = parse_date(database.now_text()[:10])
+    today = database.clock.today()
     if day > today:
         raise InputError(
             "an invoice cannot be issued in the future",
@@ -290,7 +323,7 @@ def late_fee_invoice(
         raise RuleViolation(
             "this invoice owes nothing to charge interest on", invoice=invoice.number
         )
-    day = parse_date(as_of)
+    day = money_day(invoices.database, as_of, "a late fee")
     due = parse_date(invoice.due_date)
     late = (day - due).days
     if late <= 0:
@@ -313,8 +346,7 @@ def late_fee_invoice(
         "no such client",
         client_id=invoice.client_id,
     )
-    rate = int(str(client["tax_rate_bp"]))
-    tax = apply_basis_points(fee, rate)
+    rate = tax = 0
     fee_id = new_id("inv", clock=invoices.database.clock)
     number = invoices._next_number("invoices", "INV", day)
     now = invoices.database.now_text()
@@ -381,7 +413,7 @@ def reissue(invoices: Billing, *, actor: str, invoice_id: str, issued_on: str) -
     A voided invoice is a document the client was told to ignore, and the work it covered still
     needs a document. Retyping its lines is how a reissue goes out with one line missing, so this
     copies the lines exactly - position, kind, description, quantity and price - and prices the
-    replacement from them, keeping the client's tax rate at the moment of the reissue.
+    replacement from them, keeping the tax rate on the original document.
 
     Only a voided invoice is reissued: an open one is corrected by crediting it, and a paid one is
     history. The replacement is a draft until it is issued, so it passes the credit ceiling the same
@@ -395,14 +427,16 @@ def reissue(invoices: Billing, *, actor: str, invoice_id: str, issued_on: str) -
     source = invoices.get_invoice(invoice_id)
     if source.status != "void":
         raise RuleViolation(
-            "only a voided invoice is reissued", invoice=source.number, status=source.status
+            "only a voided invoice is reissued. " + correction_steps(invoices.database, invoice_id),
+            invoice=source.number,
+            status=source.status,
         )
     already = invoices.database.query_one(
         "SELECT number FROM invoices WHERE reissued_from_id = ?", (invoice_id,)
     )
     if already is not None:
         raise RuleViolation(
-            "this invoice has already been reissued",
+            f"this invoice has already been reissued. Check invoice show {already['number']}",
             invoice=source.number,
             replacement=str(already["number"]),
         )
@@ -420,14 +454,14 @@ def reissue(invoices: Billing, *, actor: str, invoice_id: str, issued_on: str) -
         raise RuleViolation(
             "a voided invoice with no lines has nothing to reissue", invoice=source.number
         )
-    client = require_client_allows(
-        invoices.database, client_id=source.client_id, purpose="document"
-    )
+    require_client_allows(invoices.database, client_id=source.client_id, purpose="billing")
+    money_day(invoices.database, issued_on, "a reissue")
+    check_replacement(invoices.database, invoice_id, issued_on)
     rate = int(str(row["tax_rate_bp"])) if row is not None else source.tax_rate_bp
     net = sum(int(str(line["amount_cents"])) for line in lines)
     tax = apply_basis_points(net, rate)
     day = parse_date(issued_on)
-    due = day + timedelta(days=int(str(client["payment_terms_days"])))
+    due = day + (parse_date(source.due_date) - parse_date(source.issue_date))
     replacement = new_id("inv", clock=invoices.database.clock)
     number = invoices._next_number("invoices", "INV", day)
     now = invoices.database.now_text()
@@ -484,4 +518,32 @@ def reissue(invoices: Billing, *, actor: str, invoice_id: str, issued_on: str) -
         before={"reissued_from": source.number},
         after={"number": number, "net_cents": net, "total_cents": net + tax},
     )
-    return invoices.issue_invoice(actor=actor, invoice_id=replacement, issued_on=day.isoformat())
+    return invoices.issue_invoice(actor=actor, invoice_id=replacement)
+
+
+def check_replacement(database: Database, invoice_id: str, day: str) -> None:
+    """Follow the released work, even if a replacement changes every description."""
+    source = database.query_one(
+        """
+        SELECT v.number,v.voided_on FROM invoices v
+        WHERE v.voided_draft=0 AND v.voided_on>? AND (v.id=? OR EXISTS(
+            SELECT 1 FROM rebuilt_work w WHERE w.source_id=v.id AND w.invoice_id=?))
+        ORDER BY v.voided_on DESC LIMIT 1
+        """,
+        (day, invoice_id, invoice_id),
+    )
+    if source:
+        current = database.scalar("SELECT number FROM invoices WHERE id=?", (invoice_id,))
+        command = "reissue" if current == source["number"] else "issue"
+        raise RuleViolation(
+            f"Replacement cannot predate the void of {source['number']} on {source['voided_on']}. "
+            f"Use invoice {command} {current} --on {database.clock.today()}."
+        )
+    other = database.scalar(
+        "SELECT i.number FROM billed_work old JOIN billed_work other"
+        " ON old.sample_test_id=other.sample_test_id JOIN invoices i ON i.id=other.invoice_id"
+        " WHERE old.invoice_id=? AND i.id<>? AND i.status<>'void' LIMIT 1",
+        (invoice_id, invoice_id),
+    )
+    if other:
+        raise RuleViolation(f"Work already billed. Check invoice show {other}")

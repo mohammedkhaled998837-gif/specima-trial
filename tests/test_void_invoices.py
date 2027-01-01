@@ -36,6 +36,11 @@ def _invoice(database: Database, *, suffix: str, issued: str, total: int, status
             NOW,
         ),
     )
+    if status == "void":
+        database.execute(
+            "UPDATE invoices SET voided_on=issue_date,voided_draft=0 WHERE number=?",
+            (f"INV-{suffix}",),
+        )
 
 
 def test_a_month_counts_issued_and_voided_value(database: Database) -> None:

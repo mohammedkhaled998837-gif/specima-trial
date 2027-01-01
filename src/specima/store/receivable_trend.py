@@ -33,7 +33,8 @@ def receivable_trend(
     only = None if client_code is None else client_id_by_code(database, client_code)
     rows: list[dict[str, Any]] = []
     previous: int | None = None
-    for end in month_ends_back(day, months):
+    for month_end in month_ends_back(day, months):
+        end = min(month_end, day)
         invoices = open_invoices(database, at=end.isoformat())
         if only is not None:
             invoices = [row for row in invoices if str(row["client_id"]) == only]

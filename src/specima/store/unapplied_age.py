@@ -30,7 +30,7 @@ def unapplied_with_age(
     """
     day = parse_date(at[:10])
     rows: list[dict[str, Any]] = []
-    for item in unapplied_payments(database, client_code=client_code):
+    for item in unapplied_payments(database, client_code=client_code, at=at):
         received = parse_date(str(item["received_on"]))
         if received > day:
             continue

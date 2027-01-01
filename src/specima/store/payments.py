@@ -174,7 +174,7 @@ def _apply(payments: Billing, *, payment_id: str, invoice: Any, invoice_id: str,
             payments.database.now_text(),
         ),
     )
-    paid = invoice.paid_cents + cents
+    paid = _invoice_paid(payments, invoice_id)
     target = status_after_money(
         invoice.status,
         total_cents=invoice.total_cents,
@@ -217,16 +217,37 @@ def reverse_payment(
         " WHERE payment_id = ? AND reversed_at IS NULL",
         (payment_id,),
     )
+    refunded = _refunded_cents(payments, payment_id=payment_id)
     if int(str(allocated or 0)) > 0:
+        steps = " Then ".join(
+            f'payment unapply "{payment["reference"]}" --invoice {row["number"]} '
+            f"--allocation {row['id']} --reason correction"
+            for row in payments.database.query_all(
+                "SELECT a.id,i.number FROM payment_allocations a "
+                "JOIN invoices i ON i.id=a.invoice_id "
+                "WHERE a.payment_id=? AND a.reversed_at IS NULL ORDER BY a.rowid",
+                (payment_id,),
+            )
+        )
+        if refunded:
+            steps += (
+                f'. A refund also blocks reversal. Check payment receipt "{payment["reference"]}"'
+            )
         raise RuleViolation(
-            "a payment that has been allocated cannot be reversed",
+            "a payment that has been allocated cannot be reversed. " + steps,
             payment_id=payment_id,
             allocated_cents=int(str(allocated or 0)),
         )
     clean_reason = require_text(reason, "reason")
+    if refunded:
+        raise RuleViolation(
+            "a refunded payment cannot also be reversed. "
+            f'Check payment receipt "{payment["reference"]}"'
+        )
     new_status = advance("payment", str(payment["status"]), "reverse")
     payments.database.execute(
-        "UPDATE payments SET status = ? WHERE id = ?", (new_status, payment_id)
+        "UPDATE payments SET status = ?, reversed_on = ? WHERE id = ?",
+        (new_status, payments.database.clock.today().isoformat(), payment_id),
     )
     payments.audit.record(
         actor=actor,
@@ -261,6 +282,7 @@ def apply_to_oldest(payments: Billing, *, actor: str, payment_id: str) -> list[d
     if payment["status"] == "reversed":
         raise StateError("a reversed payment cannot be allocated", payment_id=payment_id)
     left = int(str(payment["amount_cents"])) - _allocated_cents(payments, payment_id=payment_id)
+    left -= _refunded_cents(payments, payment_id=payment_id)
     if left <= 0:
         raise RuleViolation("this payment is already fully applied", payment_id=payment_id)
     candidates = payments.database.query_all(
@@ -310,6 +332,15 @@ def apply_to_oldest(payments: Billing, *, actor: str, payment_id: str) -> list[d
     return applied
 
 
+def _invoice_paid(payments: Billing, invoice_id: str) -> int:
+    total = payments.database.scalar(
+        "SELECT sum(amount_cents) FROM payment_allocations"
+        " WHERE invoice_id = ? AND reversed_at IS NULL",
+        (invoice_id,),
+    )
+    return int(str(total or 0))
+
+
 def _allocated_cents(payments: Billing, *, payment_id: str) -> int:
     """How much of one payment has already been applied to invoices."""
     total = payments.database.scalar(
@@ -334,7 +365,13 @@ def _load_payment(payments: Billing, payment_id: str) -> Any:
 
 
 def unapply_allocation(
-    payments: Billing, *, actor: str, payment_id: str, invoice_id: str, reason: str
+    payments: Billing,
+    *,
+    actor: str,
+    payment_id: str,
+    invoice_id: str,
+    reason: str,
+    allocation_id: str | None = None,
 ) -> dict[str, Any]:
     """Undo one allocation: the invoice owes the money again and the payment holds it back.
 
@@ -359,15 +396,20 @@ def unapply_allocation(
         """,
         (payment_id, invoice_id),
     )
+    if allocation_id is not None:
+        rows = [row for row in rows if row["id"] == allocation_id]
     if not rows:
         raise RuleViolation(
-            "this payment has no live allocation to that invoice",
+            "this payment has no live allocation to that invoice. "
+            f"Check invoice payments {invoice.number}",
             payment_id=payment_id,
             invoice=invoice.number,
         )
     if len(rows) > 1:
         raise RuleViolation(
-            "this payment was applied to that invoice more than once",
+            "this payment was applied to that invoice more than once. "
+            "Repeat payment unapply with --allocation and one of "
+            + ", ".join(f"{row['id']} ({row['amount_cents']} cents)" for row in rows),
             payment_id=payment_id,
             invoice=invoice.number,
             allocations=len(rows),
@@ -378,18 +420,18 @@ def unapply_allocation(
         "UPDATE payment_allocations SET reversed_at = ?, reversed_reason = ? WHERE id = ?",
         (payments.database.now_text(), cleaned, allocation_id),
     )
-    paid = _allocated_cents(payments, payment_id=payment_id)
+    paid = _invoice_paid(payments, invoice_id)
     owed = outstanding_cents(
         total_cents=invoice.total_cents,
         paid_cents=paid,
         credited_cents=invoice.credited_cents,
     )
-    status = "paid" if owed == 0 else ("part_paid" if paid > 0 else "issued")
+    status = "paid" if owed == 0 else ("part_paid" if paid or invoice.credited_cents else "issued")
     payments.database.execute(
         "UPDATE invoices SET paid_cents = ?, status = ?, updated_at = ? WHERE id = ?",
         (paid, status, payments.database.now_text(), invoice_id),
     )
-    if paid == 0:
+    if _allocated_cents(payments, payment_id=payment_id) == 0:
         payments.database.execute(
             "UPDATE payments SET status = 'received' WHERE id = ? AND status = 'allocated'",
             (payment_id,),

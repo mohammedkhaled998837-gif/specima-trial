@@ -14,17 +14,20 @@ figure a filing is checked against. Drafts and voided invoices carry no tax, so 
 from typing import Any
 
 from specima.store.base import Database
-from specima.store.reports import ISSUED_IN_WINDOW, window_rows
+from specima.store.reports import window_rows
 
-TAX_SQL = f"""
+TAX_SQL = """
     SELECT c.code AS client,
            c.name AS name,
            substr(i.issue_date, 1, 4) || '-Q'
              || ((cast(substr(i.issue_date, 6, 2) AS integer) + 2) / 3) AS quarter,
-           count(*) AS invoices,
+           sum(i.units) AS invoices,
            sum(i.net_cents) AS taxable_cents,
            sum(i.tax_cents) AS tax_cents
-    {ISSUED_IN_WINDOW}
+    FROM (SELECT client_id,day AS issue_date,units,net AS net_cents,tax AS tax_cents
+          FROM money_movements WHERE kind IN ('invoice','void','credit')) i
+    JOIN clients c ON c.id=i.client_id
+    WHERE i.issue_date BETWEEN ? AND ? AND (? IS NULL OR c.id=?)
     GROUP BY c.id, quarter
     ORDER BY quarter, tax_cents DESC, c.code
 """

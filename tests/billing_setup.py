@@ -155,6 +155,6 @@ def _aging_total(database: Database) -> int:
 
 
 def _revenue_row(database: Database) -> dict[str, object]:
-    rows = revenue_by_client(database, since="2026-03-01T00:00:00Z", until="2026-04-30T00:00:00Z")
+    rows = revenue_by_client(database, since="2026-03-01T00:00:00Z", until="2026-05-01T00:00:00Z")
     assert len(rows) == 1
     return rows[0]

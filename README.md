@@ -24,6 +24,7 @@ gets wrong:
 - [Install](#install)
 - [Quick start](#quick-start)
 - [What it does](#what-it-does)
+- [Billing and corrections](#billing-and-corrections)
 - [Exit codes](#exit-codes)
 - [Error tracking](#error-tracking)
 - [Monitoring](#monitoring)
@@ -89,6 +90,91 @@ specima --db ./lab.db --json sample list
 | Results | Qualified values (`<`, estimated, rejected), dilution multiplied back, comparison against permit limits in the limit's unit. |
 | Money | Integer cents, negotiated price lists by date, rush surcharges, invoices, payments and credit notes. |
 | Audit | Every mutation recorded with the actor and the record before and after. |
+
+## Billing and corrections
+
+Use your own account, dates and document numbers. Back up an existing
+database before applying pending migrations with `specima db init`.
+
+### Bill a month
+
+```bash
+specima invoice bill-all --period 2026-03-01..2026-03-31 --issue-date 2026-03-31 --dry-run
+specima invoice bill-all --period 2026-03-01..2026-03-31 --issue-date 2026-03-31
+specima report statement --client NW-1 --from 2026-03-01 --to 2026-03-31
+specima report movements --client NW-1 --from 2026-03-01 --to 2026-03-31
+```
+
+The run includes released work on held and closed accounts. Read each
+note for account status and drafts held by a credit limit. Use
+`--draft-only` for review before issue. A draft reserves the work.
+Only issued invoices enter the books. A quote billed in advance covers
+its orders when released.
+
+Orders keep the price and rush terms selected for the collection date.
+Older orders without a saved rush rate use a collection-date lookup.
+A quote carries its agreed prices and tax. A regular draft takes the
+account tax rate when built. Later rate changes leave issued amounts intact.
+
+### Correct a sent or paid bill
+
+Read the original positions and earlier corrections first. You can use
+invoice numbers and payment references in place of long IDs.
+
+```bash
+specima invoice lines INV-2026-00001
+specima invoice show INV-2026-00001
+specima invoice correct INV-2026-00001 --line 2 --quantity 9 --reason "count checked"
+specima invoice correct INV-2026-00001 --line 2 --description "Sample storage" --reason "wording"
+specima invoice credits INV-2026-00001
+specima invoice payments INV-2026-00001
+```
+
+Enter the **new total quantity** each time. Going from 10 to 9 credits one
+unit. Entering 11 next bills two more. Corrections post today at the
+original price and tax rate. Wording alone moves no money. The original
+due date stays in place. An increase issues a separate bill. A reduction
+frees excess cash on its original receipt. Check `specima payment receipt REF`
+before allocating or refunding that balance.
+
+For a separate charge, choose `--taxable` or `--exempt`. For a credit
+against an open line, give the **net** amount. At 5% a 40.00 line returns
+42.00. Without `--line` the amount includes tax. These examples are independent.
+
+```bash
+specima invoice add-line INV-2026-00001 --description Courier --amount 40 --taxable
+specima invoice credit INV-2026-00001 --line 2 --amount 40 --issued-on 2026-04-01 --reason "duplicate"
+```
+
+### Replace a whole invoice
+
+Use this route to cancel a released-work bill entirely. Credit notes prevent
+voiding. Repeat the unapply command for every live allocation listed by
+the void refusal. If a receipt appears twice, use the `--allocation` value
+in the message. Use the actual replacement date, on or after the void.
+Substitute the new draft number returned by the build.
+
+```bash
+specima payment unapply REF --invoice INV-2026-00001 --reason "replace bill"
+specima invoice void INV-2026-00001 --reason "replace bill"
+specima invoice build --client NW-1 --period 2026-03-01..2026-03-31 --issue-date 2026-04-04
+specima invoice add-line INV-2026-00002 --description Storage --quantity 1 --amount 40
+specima invoice issue INV-2026-00002 --on 2026-04-04
+specima payment allocate REF --invoice INV-2026-00002 --amount 26.25
+specima db check-books
+```
+
+For identical lines use `specima invoice reissue INV-2026-00001 --on 2026-04-04`
+in place of building, editing and issuing.
+
+Date ranges include both named days. Timestamp ranges stop just before
+the end. In `report movements`, charge changes the bill, applied changes
+the amount covered and cash changes the client's cash balance. Unapplying
+leaves cash in the account. A refund reduces it. Compare `report ledger`
+with the statement and `report vat` with the tax split. Future money is
+refused. A genuine late entry appears on its business date. For an old
+void or reversal without enough audit evidence, the command warns that
+dated totals exclude the affected document.
 
 ## Exit codes
 

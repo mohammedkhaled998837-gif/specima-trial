@@ -40,7 +40,7 @@ CHECKS: tuple[tuple[str, str], ...] = (
         SELECT i.number AS id FROM invoices i
         WHERE i.paid_cents <> coalesce(
             (SELECT sum(a.amount_cents) FROM payment_allocations a
-             WHERE a.invoice_id = i.id), 0)
+             WHERE a.invoice_id = i.id AND a.reversed_at IS NULL), 0)
         ORDER BY i.number
         """,
     ),
@@ -59,7 +59,7 @@ CHECKS: tuple[tuple[str, str], ...] = (
         """
         SELECT i.number AS id FROM invoices i
         WHERE coalesce((SELECT sum(a.amount_cents) FROM payment_allocations a
-                        WHERE a.invoice_id = i.id), 0)
+                        WHERE a.invoice_id = i.id AND a.reversed_at IS NULL), 0)
             + coalesce((SELECT sum(c.amount_cents) FROM credit_notes c
                         WHERE c.invoice_id = i.id), 0) > i.total_cents
         ORDER BY i.number
@@ -70,7 +70,9 @@ CHECKS: tuple[tuple[str, str], ...] = (
         """
         SELECT p.reference AS id FROM payments p
         WHERE coalesce((SELECT sum(a.amount_cents) FROM payment_allocations a
-                        WHERE a.payment_id = p.id), 0) > p.amount_cents
+                        WHERE a.payment_id = p.id AND a.reversed_at IS NULL), 0)
+            + coalesce((SELECT sum(amount_cents) FROM payment_refunds WHERE payment_id=p.id),0)
+            > p.amount_cents
         ORDER BY p.reference
         """,
     ),

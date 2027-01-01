@@ -15,6 +15,7 @@ from typing import Any
 from specima.clock import parse_date
 from specima.store.base import Database
 from specima.store.lookup import client_id_by_code
+from specima.store.money_days import as_of
 
 AGE_SQL = """
     SELECT t.id AS test,
@@ -22,9 +23,12 @@ AGE_SQL = """
            t.price_cents AS price_cents
     FROM sample_tests t
     JOIN samples s ON s.id = t.sample_id
-    LEFT JOIN invoice_lines il ON il.sample_test_id = t.id
     WHERE t.status = 'released'
-      AND il.id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM billed_work il JOIN invoices i ON i.id=il.invoice_id
+                      WHERE il.sample_test_id=t.id AND i.status<>'void')
+      AND coalesce((SELECT min(substr(a.at,1,10)) FROM results r
+                    JOIN audit_entries a ON a.entity_id=r.id AND a.action='result.release'
+                    WHERE r.sample_test_id=t.id),'')<=(SELECT day FROM cutoff)
       AND substr(t.due_at, 1, 10) <= ?
       AND (? IS NULL OR s.client_id = ?)
 """
@@ -48,7 +52,7 @@ def unbilled_age(
         for label, _, _ in BANDS
     }
     total = 0
-    for row in database.query_all(AGE_SQL, (day.isoformat(), client_id, client_id)):
+    for row in as_of(database, at, AGE_SQL, (day.isoformat(), client_id, client_id)):
         due = str(row["due_at"] or "")[:10]
         age = 0 if not due else max((day - parse_date(due)).days, 0)
         value = int(str(row["price_cents"] or 0))

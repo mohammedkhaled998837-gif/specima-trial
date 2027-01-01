@@ -17,6 +17,7 @@ from specima.domain.balance import outstanding_cents
 from specima.errors import InputError, RuleViolation
 from specima.store.base import Database
 from specima.store.lookup import client_filter
+from specima.store.money_days import as_of
 from specima.store.plans import _installments_before, _schedule, _schedule_for
 
 __all__ = [
@@ -42,7 +43,9 @@ def plans_at(
     clauses = ["p.released_on IS NULL", "i.status <> 'void'"]
     parameters: list[object] = []
     client_filter(database, clauses, parameters, client_code)
-    rows = database.query_all(
+    rows = as_of(
+        database,
+        at,
         f"""
         SELECT p.invoice_id AS invoice_id, i.number AS number, c.code AS client,
                p.agreed_on AS agreed_on, p.first_on AS first_on, p.every_days AS every_days,
@@ -103,7 +106,7 @@ def _credited_between(
     if until is None:
         total = database.scalar(
             """
-            SELECT coalesce(sum(amount_cents), 0) FROM credit_notes
+            SELECT coalesce(sum(amount_cents), 0) FROM credit_postings
             WHERE invoice_id = ? AND issued_on >= ?
             """,
             (invoice_id, since),
@@ -111,7 +114,7 @@ def _credited_between(
     else:
         total = database.scalar(
             """
-            SELECT coalesce(sum(amount_cents), 0) FROM credit_notes
+            SELECT coalesce(sum(amount_cents), 0) FROM credit_postings
             WHERE invoice_id = ? AND issued_on >= ? AND issued_on <= ?
             """,
             (invoice_id, since, until),
@@ -138,7 +141,9 @@ def late_installments(
     clauses = ["p.released_on IS NULL", "p.first_on <= ?", "i.status <> 'void'"]
     parameters: list[object] = [moment.isoformat()]
     client_filter(database, clauses, parameters, client_code)
-    rows = database.query_all(
+    rows = as_of(
+        database,
+        at,
         f"""
         SELECT p.invoice_id AS invoice_id, i.number AS number, c.code AS client,
                p.agreed_on AS agreed_on, p.first_on AS first_on, p.every_days AS every_days,
@@ -165,7 +170,7 @@ def late_installments(
             continue
         promised_cents = sum(int(item["amount_cents"]) for item in promised)
         credited_since = _credited_between(
-            database, invoice_id=str(row["invoice_id"]), since=str(row["agreed_on"])
+            database, invoice_id=str(row["invoice_id"]), since=str(row["agreed_on"]), until=at
         )
         paid_since = int(str(row["paid_since_cents"])) + credited_since
         shortfall = promised_cents - paid_since
@@ -209,7 +214,9 @@ def plan_book(
     clauses = ["p.released_on IS NULL", "i.status <> 'void'"]
     parameters: list[object] = []
     client_filter(database, clauses, parameters, client_code)
-    rows = database.query_all(
+    rows = as_of(
+        database,
+        at,
         f"""
         SELECT p.first_on AS first_on, p.every_days AS every_days,
                p.installments AS installments, p.amount_cents AS amount_cents,
@@ -280,7 +287,9 @@ def plan_schedule_by_client(
     if months <= 0:
         raise InputError("the horizon must be at least one month", months=months)
     horizon = _add_months(moment, months)
-    rows = database.query_all(
+    rows = as_of(
+        database,
+        at,
         """
         SELECT c.code AS client, c.name AS name, p.first_on AS first_on,
                p.every_days AS every_days, p.installments AS installments,
@@ -288,9 +297,9 @@ def plan_schedule_by_client(
         FROM invoice_plans p
         JOIN invoices i ON i.id = p.invoice_id
         JOIN clients c ON c.id = i.client_id
-        WHERE p.released_on IS NULL
+        WHERE p.released_on IS NULL AND i.status<>'void'
         ORDER BY c.code, p.first_on
-        """
+        """,
     )
     accounts: dict[str, dict[str, Any]] = {}
     for row in rows:
@@ -356,7 +365,9 @@ def plan_history(database: Database, *, invoice_id: str) -> list[dict[str, Any]]
         cut_off = parse_date(str(row["released_on"])) if row["released_on"] else moment
         promised = [item for item in schedule if parse_date(str(item["due_on"])) < cut_off]
         promised_cents = sum(int(item["amount_cents"]) for item in promised)
-        paid = database.scalar(
+        paid = as_of(
+            database,
+            cut_off.isoformat(),
             """
             SELECT coalesce(sum(a.amount_cents), 0)
             FROM payment_allocations a
@@ -369,7 +380,7 @@ def plan_history(database: Database, *, invoice_id: str) -> list[dict[str, Any]]
             """,
             (invoice_id, str(row["agreed_on"]), cut_off.isoformat()),
         )
-        paid_cents = int(str(paid or 0)) + _credited_between(
+        paid_cents = int(str(paid[0][0] or 0)) + _credited_between(
             database,
             invoice_id=invoice_id,
             since=str(row["agreed_on"]),

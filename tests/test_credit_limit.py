@@ -22,6 +22,7 @@ NOW = format_instant(lab_setup.START)
 
 
 def _invoice(database: Database, *, total: int, suffix: str = "1", status: str = "draft") -> str:
+    database.clock = CLOCK.advance(days=17)
     ident = new_id("inv", clock=CLOCK, random_source=lambda _: (suffix.encode() * 10)[:10])
     database.execute(
         """

@@ -1,17 +1,8 @@
 """The tax a laboratory owes for a period, rate by rate.
 
-A VAT return is not one number: it is a taxable base and a tax figure for each rate
-the laboratory charged, and a credit note reverses both. So the report is built from
-the documents that carry a date of their own:
-
-* an invoice issued inside the window adds its net as base and its tax as tax;
-* a credit note issued inside the window removes the net and the tax it reverses,
-  split out of the gross amount by :func:`specima.domain.balance.split_tax`, which is
-  the exact inverse of the rate the invoice was built with.
-
-Drafts were never issued and voided invoices were never owed, so neither is in the
-return. A credit note counts in the period it was issued in, even when it credits an
-invoice from an earlier period, because that is when the tax it reverses changed.
+An issue adds its saved net and tax. A void reverses that split on its own day.
+Each credit contributes its saved net and tax on the day of the note. Drafts
+and cancellations of drafts never enter the return.
 """
 
 from collections.abc import Mapping, Sequence
@@ -21,45 +12,37 @@ from specima.clock import parse_date
 from specima.domain.balance import split_tax
 from specima.errors import InputError
 from specima.store.base import Database
+from specima.store.money_days import movements
 from specima.store.reports import day_window, fold_months
 
 __all__ = ["vat_return"]
 
 
-def _issued(database: Database, *, start: str, end: str) -> list[Any]:
-    return database.query_all(
-        """
-        SELECT tax_rate_bp AS rate, count(*) AS invoices,
-               coalesce(sum(net_cents), 0) AS net_cents,
-               coalesce(sum(tax_cents), 0) AS tax_cents,
-               coalesce(sum(total_cents), 0) AS total_cents
-        FROM invoices
-        WHERE status NOT IN ('void', 'draft')
-          AND issue_date >= ? AND issue_date <= ?
-        GROUP BY tax_rate_bp
-        ORDER BY tax_rate_bp
-        """,
-        (start, end),
-    )
-
-
-def _credited(database: Database, *, start: str, end: str) -> dict[int, tuple[int, int]]:
-    """Gross credits per rate, with the net and tax they reverse."""
-    rows = database.query_all(
-        """
-        SELECT i.tax_rate_bp AS rate, count(*) AS credits,
-               coalesce(sum(c.amount_cents), 0) AS credited_cents
-        FROM credit_notes c
-        JOIN invoices i ON i.id = c.invoice_id
-        WHERE c.issued_on >= ? AND c.issued_on <= ?
-        GROUP BY i.tax_rate_bp
-        """,
-        (start, end),
-    )
-    return {
-        int(row["rate"]): (int(str(row["credits"])), int(str(row["credited_cents"])))
-        for row in rows
-    }
+def _tax(database: Database, start: str, end: str, *, by_rate: bool) -> list[dict[str, Any]]:
+    """Sum the actual splits. Splitting the combined gross again loses rounding cents."""
+    groups: dict[Any, dict[str, Any]] = {}
+    for m in movements(database, since=start, until=end):
+        if m["kind"] not in ("invoice", "credit", "void"):
+            continue
+        key = m["rate"] if by_rate else m["day"][:7]
+        row = groups.setdefault(
+            key,
+            {"tax_rate_bp" if by_rate else "month": key, **dict.fromkeys(TAX_QUARTER_FIELDS, 0)},
+        )
+        if m["kind"] == "credit":
+            row["credits"] += 1
+            net, tax = -m["net"], -m["tax"]
+            if net + tax != m["credited"]:
+                net, tax = split_tax(m["credited"], m["rate"])
+            row["credited_net_cents"] += net
+            row["credited_tax_cents"] += tax
+        else:
+            row["invoices"] += m["units"]
+            row["net_cents"] += m["net"]
+            row["tax_cents"] += m["tax"]
+        if by_rate:
+            row["credited_cents"] = row["credited_net_cents"] + row["credited_tax_cents"]
+    return _after_credits([groups[k] for k in sorted(groups)])
 
 
 def _after_credits(entries: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -86,45 +69,7 @@ def vat_return(database: Database, *, since: str, until: str) -> dict[str, Any]:
         raise InputError(
             "the return must end on or after the day it starts", **{"from": since, "to": until}
         )
-    credit_rows = _credited(database, start=start, end=end)
-    rates: list[dict[str, Any]] = []
-    for row in _issued(database, start=start, end=end):
-        rate = int(row["rate"])
-        credits_count, credited_cents = credit_rows.pop(rate, (0, 0))
-        credited_net, credited_tax = split_tax(credited_cents, rate) if credited_cents else (0, 0)
-        net = int(str(row["net_cents"]))
-        tax = int(str(row["tax_cents"]))
-        rates.append(
-            {
-                "tax_rate_bp": rate,
-                "invoices": int(str(row["invoices"])),
-                "net_cents": net,
-                "tax_cents": tax,
-                "credits": credits_count,
-                "credited_cents": credited_cents,
-                "credited_net_cents": credited_net,
-                "credited_tax_cents": credited_tax,
-                "net_after_credits_cents": net - credited_net,
-                "tax_after_credits_cents": tax - credited_tax,
-            }
-        )
-    for rate, (credits_count, credited_cents) in sorted(credit_rows.items()):
-        credited_net, credited_tax = split_tax(credited_cents, rate)
-        rates.append(
-            {
-                "tax_rate_bp": rate,
-                "invoices": 0,
-                "net_cents": 0,
-                "tax_cents": 0,
-                "credits": credits_count,
-                "credited_cents": credited_cents,
-                "credited_net_cents": credited_net,
-                "credited_tax_cents": credited_tax,
-                "net_after_credits_cents": -credited_net,
-                "tax_after_credits_cents": -credited_tax,
-            }
-        )
-    rates.sort(key=lambda item: int(item["tax_rate_bp"]))
+    rates = _tax(database, start, end, by_rate=True)
     totals = {
         field: sum(int(str(item[field])) for item in rates)
         for field in (
@@ -150,56 +95,7 @@ def tax_by_month(database: Database, *, since: str, until: str) -> list[dict[str
     credit notes issued inside it, both on their own dates. A month with neither is not listed.
     """
     start, end = day_window(since, until)
-    months: dict[str, dict[str, Any]] = {}
-    for row in database.query_all(
-        """
-        SELECT substr(i.issue_date, 1, 7) AS month, count(*) AS invoices,
-               coalesce(sum(i.net_cents), 0) AS net_cents,
-               coalesce(sum(i.tax_cents), 0) AS tax_cents
-        FROM invoices i
-        WHERE i.status NOT IN ('void', 'draft')
-          AND i.issue_date >= ? AND i.issue_date <= ?
-        GROUP BY month
-        """,
-        (start, end),
-    ):
-        months[str(row["month"])] = {
-            "month": str(row["month"]),
-            "invoices": int(str(row["invoices"])),
-            "net_cents": int(str(row["net_cents"])),
-            "tax_cents": int(str(row["tax_cents"])),
-            "credits": 0,
-            "credited_net_cents": 0,
-            "credited_tax_cents": 0,
-        }
-    for row in database.query_all(
-        """
-        SELECT substr(n.issued_on, 1, 7) AS month, count(*) AS credits,
-               coalesce(sum(n.net_cents), 0) AS credited_net_cents,
-               coalesce(sum(n.tax_cents), 0) AS credited_tax_cents
-        FROM credit_notes n
-        WHERE n.issued_on >= ? AND n.issued_on <= ?
-        GROUP BY month
-        """,
-        (start, end),
-    ):
-        entry = months.setdefault(
-            str(row["month"]),
-            {
-                "month": str(row["month"]),
-                "invoices": 0,
-                "net_cents": 0,
-                "tax_cents": 0,
-                "credits": 0,
-                "credited_net_cents": 0,
-                "credited_tax_cents": 0,
-            },
-        )
-        entry["credits"] = int(str(row["credits"]))
-        entry["credited_net_cents"] = int(str(row["credited_net_cents"]))
-        entry["credited_tax_cents"] = int(str(row["credited_tax_cents"]))
-    ordered = sorted(months.values(), key=lambda item: str(item["month"]))
-    return _after_credits(ordered)
+    return _tax(database, start, end, by_rate=False)
 
 
 TAX_QUARTER_FIELDS = (

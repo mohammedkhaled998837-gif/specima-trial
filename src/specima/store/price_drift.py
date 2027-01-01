@@ -13,6 +13,7 @@ so the figure is the plain price of one test on that method.
 from typing import Any
 
 from specima.store.base import Database
+from specima.store.money_days import as_of
 from specima.store.reports import day_window, quarter_of
 
 DRIFT_SQL = """
@@ -40,7 +41,7 @@ def price_drift(database: Database, *, since: str, until: str) -> list[dict[str,
     """Per method and quarter: the tests billed and the average price of one of them."""
     start, end = day_window(since, until)
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(DRIFT_SQL, (start, end)):
+    for row in as_of(database, end, DRIFT_SQL, (start, end)):
         tests = int(str(row["tests"] or 0))
         billed = int(str(row["billed_cents"] or 0))
         rows.append(

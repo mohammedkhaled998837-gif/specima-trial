@@ -32,7 +32,17 @@ GAP_SQL = """
                     AND substr(p2.effective_from, 1, 10) <= ?
                     AND (p2.effective_to IS NULL OR substr(p2.effective_to, 1, 10) >= ?)
                   ORDER BY p2.effective_from DESC, p2.id DESC LIMIT 1)
-    JOIN price_list_items pli ON pli.price_list_id = pl.id
+    JOIN (SELECT item.price_list_id,item.method_analyte_id,
+                 coalesce((SELECT json_extract(a.after_json,'$.price_cents')
+                    FROM audit_entries a WHERE a.entity_id=item.price_list_id
+                    AND a.action='price.set' AND substr(a.at,1,10)<=?
+                    AND json_extract(a.after_json,'$.method_analyte_id')=item.method_analyte_id
+                    ORDER BY a.at DESC,a.rowid DESC LIMIT 1),item.price_cents) AS price_cents
+          FROM price_list_items item
+          WHERE coalesce((SELECT min(substr(a.at,1,10)) FROM audit_entries a
+                WHERE a.entity_id=item.price_list_id AND a.action='price.set'
+                AND json_extract(a.after_json,'$.method_analyte_id')=item.method_analyte_id),
+                '')<=?) pli ON pli.price_list_id = pl.id
     JOIN method_analytes ma ON ma.id = pli.method_analyte_id
     WHERE (? IS NULL OR c.id = ?)
     GROUP BY c.id
@@ -49,7 +59,8 @@ def price_gap(
     client_id = None if client_code is None else client_id_by_code(database, client_code)
     rows: list[dict[str, Any]] = []
     for row in database.query_all(
-        GAP_SQL, (day.isoformat(), day.isoformat(), client_id, client_id)
+        GAP_SQL,
+        (day.isoformat(), day.isoformat(), day.isoformat(), day.isoformat(), client_id, client_id),
     ):
         catalog = int(str(row["catalog_cents"] or 0))
         negotiated = int(str(row["negotiated_cents"] or 0))

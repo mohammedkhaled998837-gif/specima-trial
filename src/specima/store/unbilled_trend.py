@@ -32,7 +32,8 @@ def unbilled_trend(
     day = parse_date(at[:10])
     rows: list[dict[str, Any]] = []
     previous: int | None = None
-    for end in month_ends_back(day, months):
+    for month_end in month_ends_back(day, months):
+        end = min(month_end, day)
         work = unbilled_work(database, at=end.isoformat(), client_code=client_code)
         tests = sum(int(row["tests"]) for row in work)
         value = sum(int(row["value_cents"]) for row in work)

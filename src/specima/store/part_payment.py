@@ -12,7 +12,8 @@ invoice was settled rather than how much came in this month.
 from typing import Any
 
 from specima.store.base import Database
-from specima.store.reports import day_before, day_window
+from specima.store.money_days import as_of
+from specima.store.reports import day_window
 
 PART_PAYMENT_SQL = """
     SELECT substr(i.issue_date, 1, 7) AS month,
@@ -39,7 +40,7 @@ def part_payments(database: Database, *, since: str, until: str) -> list[dict[st
     """Per month and client: the invoices issued, the ones paid in pieces, and the pieces."""
     start, end = day_window(since, until)
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(PART_PAYMENT_SQL, (start, day_before(end))):
+    for row in as_of(database, end, PART_PAYMENT_SQL, (start, end)):
         invoices = int(str(row["invoices"]))
         part_paid = int(str(row["part_paid"]))
         payments = int(str(row["payments"]))

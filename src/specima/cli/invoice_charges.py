@@ -10,25 +10,52 @@ from specima.cli.render import emit_for, pair_lines
 from specima.cli.support import command_scope
 from specima.money import parse_cents
 from specima.store.billing import BillingRepository
+from specima.store.corrections import supplement
 from specima.store.db import Database
 from specima.store.invoice_charges import add_charge_line, remove_line
 
 
 @click.command("add-line")
+@click.option("--quantity", type=click.IntRange(min=1), default=1, help="Units at --amount each.")
+@click.option("--taxable/--exempt", default=None, help="Required for an issued supplement.")
 @click.argument("invoice_id")
 @click.option("--description", required=True, help="What the charge is for.")
 @click.option("--amount", required=True, help="Amount to charge, e.g. 40.00.")
 @command_scope(write=True)
 def invoice_add_line(
-    ctx: click.Context, database: Database, invoice_id: str, description: str, amount: str
+    ctx: click.Context,
+    database: Database,
+    invoice_id: str,
+    description: str,
+    amount: str,
+    quantity: int,
+    taxable: bool | None,
 ) -> None:
-    """Add a charge - storage, disposal, a courier - to a draft invoice."""
+    """Add to a draft or issue a separate charge with --taxable or --exempt."""
+    if taxable is not None:
+        repo = BillingRepository(database)
+        bill = supplement(
+            repo,
+            actor=ctx.obj["actor"],
+            source=repo.get_invoice(invoice_id),
+            description=description,
+            quantity=quantity,
+            unit=parse_cents(amount),
+            taxable=taxable,
+        )
+        emit_for(
+            ctx,
+            bill.as_dict(),
+            text=pair_lines([("invoice", bill.number), ("total_cents", bill.total_cents)]),
+        )
+        return
     after = add_charge_line(
         database,
         actor=ctx.obj["actor"],
         invoice_id=invoice_id,
         description=description,
         amount_cents=parse_cents(amount),
+        quantity=quantity,
     )
     emit_for(
         ctx,

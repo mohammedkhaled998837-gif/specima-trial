@@ -23,7 +23,7 @@ AGE_SQL = """
            c.name AS name,
            n.issued_on AS issued_on,
            i.issue_date AS issue_date
-    FROM credit_notes n
+    FROM credit_postings n
     JOIN invoices i ON i.id = n.invoice_id
     JOIN clients c ON c.id = i.client_id
     WHERE substr(n.issued_on, 1, 10) BETWEEN ? AND ?

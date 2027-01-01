@@ -6,7 +6,31 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
-Nothing yet.
+## [1.4.0] - 2027-01-01
+
+### Added
+
+- `invoice correct NUMBER --line N --quantity COUNT --reason TEXT` corrects a sent or paid
+  line at its original price and tax rate. A decrease frees excess cash and an increase
+  issues a separate invoice. Use `--description` to correct the wording.
+- `report movements --from DAY --to DAY [--client CODE]` lists dated charges, allocations
+  and cash. Migration 0023 recovers old void and reversal dates from the audit trail.
+
+### Fixed
+
+- Unapplying a receipt preserves the other payments on the bill. A refunded balance
+  cannot be spent again. Invoice numbers and payment references work alongside IDs.
+- Month-end billing includes released work on held and closed accounts and recognises
+  work already billed from a quote.
+- Line credits include the original tax. Reports keep earlier periods intact when
+  bills are voided, credited or written off and payments are undone later.
+
+### Changed
+
+- A late fee carries no tax.
+- A reissued invoice keeps the tax rate and the length of terms of the original.
+- `invoice list` leaves out drafts and voided invoices unless `--status` asks for them.
+- Payments, credits, refunds, write-offs and late fees dated after today are refused.
 
 ## [1.3.57] - 2026-12-30
 

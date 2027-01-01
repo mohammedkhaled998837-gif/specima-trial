@@ -2,7 +2,7 @@
 
 These are the reports an accountant asks for, and they share one definition of a
 debt with :mod:`specima.domain.balance`: an invoice owes `total - paid - credited`,
-with paid counted on the day the money was received and credited on the day the
+with paid counted on the day the money was applied and credited on the day the
 credit note was issued. `aging` buckets that figure by lateness and `receivables`
 groups it by client, so the two cannot disagree; `revenue_by_client` answers the
 other question: what was invoiced and settled for a period of issue.
@@ -16,38 +16,17 @@ from specima.clock import parse_date
 from specima.domain.balance import outstanding_cents
 from specima.store.base import Database
 from specima.store.lookup import client_id_by_code
+from specima.store.money_days import as_of
 from specima.store.payment_ledger import unapplied_payments
 from specima.store.reports import day_window
 
 
 def _outstanding_rows(database: Database, *, at: date) -> list[Any]:
-    """Every invoice that existed on a day, with what was applied to it by then.
-
-    Paid is what was allocated to the invoice, counted on the day the money was
-    received - the business date, not the day the clerk typed the allocation.
-    Cash that arrived and was not applied is the client's credit, not an
-    invoice's settlement, so it is not here. Credited is the credit notes issued
-    by that day. Both are read as of the report date, so an invoice aged at the
-    end of March does not see April's cash.
-    """
-    moment = at.isoformat()
-    return database.query_all(
-        """
-        SELECT i.number AS number, i.client_id AS client_id, i.due_date AS due_date,
-               i.total_cents AS total_cents, i.status AS status,
-               coalesce((SELECT sum(a.amount_cents)
-                         FROM payment_allocations a
-                         JOIN payments p ON p.id = a.payment_id
-                         WHERE a.invoice_id = i.id AND p.received_on <= ?
-                           AND p.status <> 'reversed'
-                           AND a.reversed_at IS NULL), 0) AS paid_cents,
-               coalesce((SELECT sum(c.amount_cents) FROM credit_notes c
-                         WHERE c.invoice_id = i.id AND c.issued_on <= ?), 0) AS credited_cents
-        FROM invoices i
-        WHERE i.status NOT IN ('draft', 'void') AND i.issue_date <= ?
-        ORDER BY i.due_date, i.number
-        """,
-        (moment, moment, moment),
+    """Reconstruct the issued balance and the due date as they stood that day."""
+    return as_of(
+        database,
+        at.isoformat(),
+        "SELECT * FROM invoices WHERE status <> 'void' ORDER BY due_date, number",
     )
 
 
@@ -171,8 +150,8 @@ def late_fees(
     start, end = day_window(since, until)
     clauses = [
         "a.action = 'invoice.late_fee'",
-        "substr(a.at, 1, 10) >= ?",
-        "substr(a.at, 1, 10) <= ?",
+        "m.day >= ?",
+        "m.day <= ?",
     ]
     parameters: list[object] = [start, end]
     if client_code is not None:
@@ -180,13 +159,14 @@ def late_fees(
         parameters.append(client_id_by_code(database, client_code))
     rows = database.query_all(
         f"""
-        SELECT substr(a.at, 1, 10) AS day, a.after_json AS after_json,
+        SELECT m.day AS day, m.units AS sign, a.after_json AS after_json,
                i.number AS fee_invoice, c.code AS client
         FROM audit_entries a
         JOIN invoices i ON i.id = a.entity_id
+        JOIN money_movements m ON m.invoice_id=i.id AND m.kind IN ('invoice','void')
         JOIN clients c ON c.id = i.client_id
         WHERE {" AND ".join(clauses)}
-        ORDER BY a.at, i.number
+        ORDER BY m.day, i.number
         """,  # nosec B608 - the clauses are fixed strings, the values are bound
         tuple(parameters),
     )
@@ -206,8 +186,8 @@ def late_fees(
                 "charged_for": str(payload.get("charged_for", "")),
                 "days_late": int(payload.get("days_late", 0)),
                 "rate_bp": int(payload.get("rate_bp", 0)),
-                "amount_cents": int(payload.get("amount_cents", 0)),
-                "total_cents": int(payload.get("total_cents", 0)),
+                "amount_cents": row["sign"] * int(payload.get("amount_cents", 0)),
+                "total_cents": row["sign"] * int(payload.get("total_cents", 0)),
             }
         )
     return listed
@@ -233,8 +213,10 @@ def writeoff_candidates(
     }
     chased = {
         str(row["invoice_id"]): str(row["last_on"] or "")
-        for row in database.query_all(
-            "SELECT invoice_id, max(sent_on) AS last_on FROM invoice_reminders GROUP BY invoice_id"
+        for row in as_of(
+            database,
+            at,
+            "SELECT invoice_id, max(sent_on) AS last_on FROM invoice_reminders GROUP BY invoice_id",
         )
     }
     numbers = {
@@ -266,7 +248,9 @@ def writeoff_candidates(
     return sorted(candidates, key=lambda row: (-int(row["outstanding_cents"]), str(row["invoice"])))
 
 
-def client_credit(database: Database, *, at: str) -> list[dict[str, Any]]:
+def client_credit(
+    database: Database, *, at: str, client_code: str | None = None
+) -> list[dict[str, Any]]:
     """Money each client is holding with us, as of a day, biggest credit first.
 
     This is the other side of the receivables report: cash that arrived and no invoice has
@@ -279,7 +263,9 @@ def client_credit(database: Database, *, at: str) -> list[dict[str, Any]]:
     credit - it has gone back out.
     """
     moment = parse_date(at)
-    rows = database.query_all(
+    rows = as_of(
+        database,
+        at,
         """
         SELECT c.code AS client, c.name AS name, count(*) AS payments,
                min(p.received_on) AS oldest_on, sum(p.amount_cents) AS received_cents,
@@ -297,6 +283,8 @@ def client_credit(database: Database, *, at: str) -> list[dict[str, Any]]:
     held: list[dict[str, Any]] = []
     for row in rows:
         client = str(row["client"])
+        if client_code and client != client_code.strip().upper():
+            continue
         unapplied = (
             int(str(row["received_cents"]))
             - int(str(row["allocated_cents"]))
@@ -336,7 +324,9 @@ def _refunded_by_client(database: Database, *, moment: date) -> dict[str, int]:
 CREDIT_BUCKETS = (("0-30", 0, 30), ("31-60", 31, 60), ("61-90", 61, 90), ("90+", 91, 10**6))
 
 
-def credit_age(database: Database, *, at: str) -> list[dict[str, Any]]:
+def credit_age(
+    database: Database, *, at: str, client_code: str | None = None
+) -> list[dict[str, Any]]:
     r"""How long each client's unapplied money has been sitting with us.
 
     Credit is only a problem once it is old: a transfer from last week is money in flight, the
@@ -351,7 +341,7 @@ def credit_age(database: Database, *, at: str) -> list[dict[str, Any]]:
     moment = parse_date(at[:10])
     totals = {name: 0 for name, _, _ in CREDIT_BUCKETS}
     counts = {name: 0 for name, _, _ in CREDIT_BUCKETS}
-    for row in unapplied_payments(database):
+    for row in unapplied_payments(database, at=at, client_code=client_code):
         age = (moment - parse_date(str(row["received_on"]))).days
         if age < 0:
             continue

@@ -21,16 +21,16 @@ def receipts_by_method(database: Database, *, since: str, until: str) -> list[di
     figures that should match each of them, and the count beside each total is what a
     person counts against the slips.
 
-    A reversed payment is not money and is left out; the window is inclusive of both days,
+    A reversal offsets the receipt on its own day. The window includes both days,
     because a payment received on the last day of the month belongs to that month.
     """
     start, end = day_window(since, until)
     rows = database.query_all(
         """
-        SELECT method, count(*) AS payments,
+        SELECT method, sum(units) AS payments,
                coalesce(sum(amount_cents), 0) AS amount_cents
-        FROM payments
-        WHERE status != 'reversed' AND received_on >= ? AND received_on <= ?
+        FROM receipt_postings
+        WHERE received_on >= ? AND received_on <= ?
         GROUP BY method
         ORDER BY amount_cents DESC, method
         """,
@@ -49,10 +49,10 @@ def receipts_by_method(database: Database, *, since: str, until: str) -> list[di
 MONTH_METHOD_SQL = """
     SELECT substr(received_on, 1, 7) AS month,
            method,
-           count(*) AS payments,
+           sum(units) AS payments,
            coalesce(sum(amount_cents), 0) AS amount_cents
-    FROM payments
-    WHERE status != 'reversed' AND received_on >= ? AND received_on <= ?
+    FROM receipt_postings
+    WHERE received_on >= ? AND received_on <= ?
     GROUP BY month, method
     ORDER BY month, amount_cents DESC, method
 """
@@ -88,7 +88,7 @@ def receipts_by_month_and_method(
     return staged
 
 
-def _refunded_map(database: Database) -> dict[str, int]:
+def _refunded_map(database: Database, at: str | None = None) -> dict[str, int]:
     """How much of each payment has gone back out, keyed by payment id.
 
     Refunded money is neither allocated nor available: it left the account. The
@@ -99,7 +99,8 @@ def _refunded_map(database: Database) -> dict[str, int]:
         str(row["payment_id"]): int(str(row["refunded_cents"]))
         for row in database.query_all(
             "SELECT payment_id, sum(amount_cents) AS refunded_cents"
-            " FROM payment_refunds GROUP BY payment_id"
+            " FROM payment_refunds WHERE refunded_on<=? GROUP BY payment_id",
+            (at or "9999-12-31",),
         )
     }
 

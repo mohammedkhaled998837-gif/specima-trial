@@ -32,6 +32,11 @@ def _invoice(
         """,
         (ident, f"INV-{suffix}", CLIENT, status, total, total, paid, NOW, NOW),
     )
+    if status == "void":
+        database.execute(
+            "UPDATE invoices SET voided_on=issue_date,voided_draft=0 WHERE number=?",
+            (f"INV-{suffix}",),
+        )
     return ident
 
 

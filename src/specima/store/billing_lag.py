@@ -15,6 +15,7 @@ from typing import Any
 
 from specima.store.base import Database
 from specima.store.lookup import client_filter
+from specima.store.money_days import as_of
 from specima.store.reports import day_window
 
 LAG_SQL = """
@@ -54,7 +55,9 @@ def billing_lag(
     parameters: list[object] = []
     client_filter(database, clauses, parameters, client_code)
     narrowing = "" if not clauses else "AND " + " AND ".join(clauses)
-    rows = database.query_all(
+    rows = as_of(
+        database,
+        end,
         LAG_SQL.format(narrowing=narrowing),  # nosec B608 - the clauses are fixed strings
         (start, end, *parameters),
     )

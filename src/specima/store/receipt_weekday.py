@@ -19,11 +19,10 @@ WEEKDAYS = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "S
 
 RECEIPT_SQL = """
     SELECT strftime('%w', substr(p.received_on, 1, 10)) AS weekday,
-           count(*) AS receipts,
+           sum(units) AS receipts,
            coalesce(sum(p.amount_cents), 0) AS amount_cents
-    FROM payments p
+    FROM receipt_postings p
     WHERE substr(p.received_on, 1, 10) BETWEEN ? AND ?
-      AND p.status <> 'reversed'
     GROUP BY weekday
     ORDER BY weekday
 """

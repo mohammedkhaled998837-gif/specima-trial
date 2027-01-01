@@ -11,6 +11,7 @@ left, with each credit and payment named and dated so the answer can be read out
 
 from typing import Any
 
+from specima.domain.balance import Balance
 from specima.errors import require_found
 from specima.store.base import Database
 
@@ -21,7 +22,7 @@ INVOICE_SQL = """
            c.code AS client, c.name AS client_name
     FROM invoices i
     JOIN clients c ON c.id = i.client_id
-    WHERE i.number = ?
+    WHERE i.number = ? OR i.id=?
 """
 
 LINES_SQL = """
@@ -43,7 +44,7 @@ PAYMENTS_SQL = """
            a.amount_cents AS amount_cents
     FROM payment_allocations a
     JOIN payments p ON p.id = a.payment_id
-    WHERE a.invoice_id = ?
+    WHERE a.invoice_id = ? AND a.reversed_at IS NULL
     ORDER BY p.received_on, p.reference
 """
 
@@ -51,7 +52,7 @@ PAYMENTS_SQL = """
 def invoice_explain(database: Database, *, number: str) -> dict[str, Any]:
     """The charges, credits, payments and balance of one invoice."""
     invoice = require_found(
-        database.query_one(INVOICE_SQL, (number.strip().upper(),)),
+        database.query_one(INVOICE_SQL, (number.strip().upper(), number.strip())),
         "no such invoice",
         number=number,
     )
@@ -101,7 +102,12 @@ def invoice_explain(database: Database, *, number: str) -> dict[str, Any]:
         "total_cents": total,
         "credited_cents": credited,
         "settled_cents": settled,
-        "outstanding_cents": max(0, total - credited - settled),
+        "outstanding_cents": Balance(
+            total_cents=total,
+            paid_cents=settled,
+            credited_cents=credited,
+            status=str(invoice["status"]),
+        ).outstanding_cents,
         "lines": lines,
         "credits": credit_rows,
         "payments": payment_rows,

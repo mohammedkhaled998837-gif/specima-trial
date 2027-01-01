@@ -15,6 +15,7 @@ from typing import Any
 from specima.clock import parse_date
 from specima.errors import InputError
 from specima.store.base import Database
+from specima.store.money_days import as_of
 
 LIFETIME_SQL = """
     SELECT c.code AS client, c.name AS name, count(*) AS invoices,
@@ -42,7 +43,7 @@ def client_lifetime(database: Database, *, at: str, quiet_months: int = 6) -> li
         raise InputError("the quiet period cannot be negative", months=quiet_months)
     moment = parse_date(at[:10])
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(LIFETIME_SQL, ()):
+    for row in as_of(database, at, LIFETIME_SQL, ()):
         first = str(row["first_on"])
         last = str(row["last_on"])
         quiet = (moment - parse_date(last[:10])).days

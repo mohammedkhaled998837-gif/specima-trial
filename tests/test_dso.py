@@ -87,7 +87,7 @@ def _settle(
             payment,
             invoice_id,
             cents,
-            NOW,
+            f"{on}T10:00:00Z",
         ),
     )
 

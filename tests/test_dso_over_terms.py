@@ -57,7 +57,7 @@ def _paid_invoice(
         INSERT INTO payment_allocations (id, payment_id, invoice_id, amount_cents, created_at)
         VALUES (?, ?, ?, ?, ?)
         """,
-        (f"alc-{suffix}", payment, ident, total, NOW),
+        (f"alc-{suffix}", payment, ident, total, f"{settled}T10:00:00Z"),
     )
 
 

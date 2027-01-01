@@ -20,13 +20,20 @@ from specima.ids import new_id, validate_id
 from specima.money import apply_basis_points
 from specima.store.audit import AuditLog
 from specima.store.base import Database
+from specima.store.money_days import correction_steps
 from specima.store.validation import require_text
 
 __all__ = ["add_charge_line", "remove_line"]
 
 
 def add_charge_line(
-    database: Database, *, actor: str, invoice_id: str, description: str, amount_cents: int
+    database: Database,
+    *,
+    actor: str,
+    invoice_id: str,
+    description: str,
+    amount_cents: int,
+    quantity: int = 1,
 ) -> dict[str, Any]:
     """Add one manual charge to a draft invoice and return its new money.
 
@@ -36,6 +43,8 @@ def add_charge_line(
     validate_id("inv", invoice_id)
     if isinstance(amount_cents, bool) or not isinstance(amount_cents, int):
         raise InputError("a charge must be whole cents", amount_cents=amount_cents)
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1:
+        raise InputError("a quantity must be a positive whole number")
     if amount_cents <= 0:
         raise InputError("a charge must be positive", amount_cents=amount_cents)
     invoice = require_found(
@@ -48,7 +57,9 @@ def add_charge_line(
     )
     if invoice["status"] != "draft":
         raise RuleViolation(
-            "only a draft invoice takes a new line; a credit note reverses an issued one",
+            "only a draft invoice takes a new line. For a separate bill "
+            "repeat invoice add-line with --taxable or --exempt. "
+            + correction_steps(database, invoice_id),
             invoice=invoice["number"],
             status=invoice["status"],
         )
@@ -60,6 +71,8 @@ def add_charge_line(
         "SELECT coalesce(sum(amount_cents), 0) FROM invoice_lines WHERE invoice_id = ?",
         (invoice_id,),
     )
+    unit = amount_cents
+    amount_cents *= quantity
     new_net = int(str(net or 0)) + amount_cents
     rate = int(str(invoice["tax_rate_bp"]))
     tax = apply_basis_points(new_net, rate)
@@ -68,14 +81,15 @@ def add_charge_line(
         INSERT INTO invoice_lines (
             id, invoice_id, position, kind, description, sample_test_id,
             quantity, unit_price_cents, amount_cents
-        ) VALUES (?, ?, ?, 'surcharge', ?, NULL, 1, ?, ?)
+        ) VALUES (?, ?, ?, 'surcharge', ?, NULL, ?, ?, ?)
         """,
         (
             new_id("inv", clock=database.clock),
             invoice_id,
             int(str(position or 1)),
             require_text(description, "line description"),
-            amount_cents,
+            quantity,
+            unit,
             amount_cents,
         ),
     )
@@ -133,7 +147,8 @@ def remove_line(
     )
     if invoice["status"] != "draft":
         raise RuleViolation(
-            "only a draft invoice loses a line; a credit note reverses an issued one",
+            "only a draft invoice loses a line; a credit note reverses an issued one. "
+            + correction_steps(database, invoice_id),
             invoice=invoice["number"],
             status=invoice["status"],
         )
@@ -152,7 +167,9 @@ def remove_line(
     )
     if int(str(remaining or 0)) <= 1:
         raise RuleViolation(
-            "an invoice cannot be left with no lines; void it instead",
+            "an invoice cannot be left with no lines. "
+            f"Add the replacement first with invoice add-line {invoice['number']} "
+            "--description TEXT --amount PRICE or void it instead",
             invoice=invoice["number"],
             lines=int(str(remaining or 0)),
         )

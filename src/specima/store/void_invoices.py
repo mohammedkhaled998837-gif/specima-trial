@@ -12,17 +12,15 @@ rather than count, because one voided month-end invoice matters more than a hand
 from typing import Any
 
 from specima.store.base import Database
-from specima.store.reports import day_before, day_window
+from specima.store.reports import day_window
 
 VOID_SQL = """
-    SELECT substr(i.issue_date, 1, 7) AS month,
-           count(*) AS invoices,
-           sum(i.total_cents) AS issued_cents,
-           sum(CASE WHEN i.status = 'void' THEN 1 ELSE 0 END) AS voided,
-           sum(CASE WHEN i.status = 'void' THEN i.total_cents ELSE 0 END) AS voided_cents
-    FROM invoices i
-    WHERE i.issue_date >= ? AND i.issue_date <= ?
-      AND i.status <> 'draft'
+    SELECT substr(day,1,7) AS month,
+           sum(kind='invoice') AS invoices,
+           sum(CASE WHEN kind='invoice' THEN billed ELSE 0 END) AS issued_cents,
+           sum(kind='void') AS voided,
+           sum(CASE WHEN kind='void' THEN -billed ELSE 0 END) AS voided_cents
+    FROM money_movements WHERE kind IN ('invoice','void') AND day BETWEEN ? AND ?
     GROUP BY month
     ORDER BY month
 """
@@ -32,7 +30,7 @@ def void_invoices(database: Database, *, since: str, until: str) -> list[dict[st
     """Per month of issue: invoices raised, invoices voided, and the voided value share."""
     start, end = day_window(since, until)
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(VOID_SQL, (start, day_before(end))):
+    for row in database.query_all(VOID_SQL, (start, end)):
         invoices = int(str(row["invoices"]))
         issued = int(str(row["issued_cents"] or 0))
         voided = int(str(row["voided"] or 0))

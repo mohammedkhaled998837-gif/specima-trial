@@ -100,6 +100,8 @@ class Balance:
 
     @property
     def outstanding_cents(self) -> int:
+        if self.status == DRAFT:
+            return 0
         return outstanding_cents(
             total_cents=self.total_cents,
             paid_cents=self.paid_cents,

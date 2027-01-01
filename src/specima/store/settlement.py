@@ -15,7 +15,8 @@ from specima.clock import parse_date
 from specima.errors import InputError
 from specima.store.base import Database
 from specima.store.lookup import client_id_by_code
-from specima.store.reports import day_before, day_window
+from specima.store.money_days import as_of
+from specima.store.reports import day_window
 
 SETTLEMENT_SQL = """
     SELECT i.number AS invoice,
@@ -59,7 +60,7 @@ def settlement_days(
     client_id = None if client_code is None else client_id_by_code(database, client_code)
     day = parse_date(at[:10])
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(SETTLEMENT_SQL, (start, day_before(end), client_id, client_id)):
+    for row in as_of(database, day.isoformat(), SETTLEMENT_SQL, (start, end, client_id, client_id)):
         issued = parse_date(str(row["issue_date"]))
         settled_on = str(row["paid_on"] or "")
         waited = (parse_date(settled_on) - issued).days if settled_on else (day - issued).days

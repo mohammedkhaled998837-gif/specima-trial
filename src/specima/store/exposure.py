@@ -35,7 +35,7 @@ def exposure(database: Database, *, at: str) -> list[dict[str, Any]]:
     owed = {str(row["client"]): row for row in receivables(database, at=at)}
     day = str(at)[:10]
     held: dict[str, int] = {}
-    for row in unapplied_payments(database):
+    for row in unapplied_payments(database, at=at):
         if str(row["received_on"]) > day:
             continue
         code = str(row["client"])

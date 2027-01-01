@@ -13,6 +13,7 @@ negative when a client was quoted above it.
 from typing import Any
 
 from specima.store.base import Database
+from specima.store.money_days import as_of
 from specima.store.reports import scope_and_rows
 
 CONCESSION_SQL = """
@@ -43,7 +44,7 @@ def quote_concession(
     (start, end, client_id), rows = scope_and_rows(
         database, since=since, until=until, client_code=client_code
     )
-    for row in database.query_all(CONCESSION_SQL, (start, end, client_id, client_id)):
+    for row in as_of(database, end, CONCESSION_SQL, (start, end, client_id, client_id)):
         catalog = int(str(row["catalog_cents"] or 0))
         quoted = int(str(row["quoted_cents"] or 0))
         rows.append(

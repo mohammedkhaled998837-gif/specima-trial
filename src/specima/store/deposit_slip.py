@@ -32,9 +32,9 @@ def deposit_slip(database: Database, *, on: str, method: str) -> dict[str, Any]:
         """
         SELECT p.reference AS reference, c.code AS client, p.received_on AS received_on,
                p.amount_cents AS amount_cents
-        FROM payments p
+        FROM receipt_postings p
         JOIN clients c ON c.id = p.client_id
-        WHERE p.status <> 'reversed' AND p.method = ? AND p.received_on = ?
+        WHERE p.method = ? AND p.received_on = ?
         ORDER BY p.reference
         """,
         (method, day),

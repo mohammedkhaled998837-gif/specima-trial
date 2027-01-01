@@ -33,8 +33,8 @@ def write_offs_in_window(
     start, end = day_window(since, until)
     clauses = [
         "a.action = 'invoice.write_off'",
-        "substr(a.at, 1, 10) >= ?",
-        "substr(a.at, 1, 10) <= ?",
+        "coalesce(n.issued_on,substr(a.at,1,10)) >= ?",
+        "coalesce(n.issued_on,substr(a.at,1,10)) <= ?",
     ]
     parameters: list[object] = [start, end]
     if client_code is not None:
@@ -42,11 +42,12 @@ def write_offs_in_window(
         parameters.append(client_id_by_code(database, client_code))
     rows = database.query_all(
         f"""
-        SELECT substr(a.at, 1, 10) AS day, a.at AS at, a.actor AS actor,
+        SELECT coalesce(n.issued_on,substr(a.at,1,10)) AS day, a.at AS at, a.actor AS actor,
                a.entity_id AS invoice_id, a.before_json AS before_json,
                i.number AS invoice, c.code AS client, c.name AS name
         FROM audit_entries a
         JOIN invoices i ON i.id = a.entity_id
+        LEFT JOIN credit_notes n ON n.invoice_id=i.id AND n.write_off=1
         JOIN clients c ON c.id = i.client_id
         WHERE {" AND ".join(clauses)}
         ORDER BY a.at
@@ -89,7 +90,7 @@ def _reasons(database: Database, rows: list[Any]) -> dict[tuple[str, str], str]:
             """
             SELECT reason FROM credit_notes
             WHERE invoice_id = ? AND issued_on = ?
-            ORDER BY amount_cents DESC, id
+            ORDER BY write_off DESC,amount_cents DESC,id
             LIMIT 1
             """,
             (str(row["invoice_id"]), str(row["day"])),

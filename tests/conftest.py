@@ -7,6 +7,7 @@ every module that asks for it.
 
 from __future__ import annotations
 
+from desk_day import desk_day
 from lab_setup import database
 
-__all__ = ["database"]
+__all__ = ["database", "desk_day"]

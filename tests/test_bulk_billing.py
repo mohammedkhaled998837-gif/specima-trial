@@ -64,6 +64,7 @@ def _seed_northline(database: Database) -> None:
 
 
 def _bill(database: Database, *, issue: bool = True) -> list[dict[str, object]]:
+    database.clock = CLOCK.advance(days=17)
     return bill_period(
         BillingRepository(database),
         actor="nour",

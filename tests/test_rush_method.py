@@ -56,7 +56,10 @@ def test_the_premium_is_the_line_less_the_price(database: Database) -> None:
     assert rows[0]["tests"] == 2
     assert rows[0]["rush_tests"] == 1
     assert rows[0]["rush_bp"] == 5000
-    assert rows[0]["premium_cents"] == 500
+    assert rows[0]["premium_cents"] == 0
+    april = rush_method(database, since="2026-04-01", until="2026-04-30")
+    assert april[0]["tests"] == 0
+    assert april[0]["premium_cents"] == 500
 
 
 def test_a_window_with_no_order_is_empty(database: Database) -> None:

@@ -18,26 +18,25 @@ from specima.store.base import Database
 
 SIZE_SQL = """
     WITH book AS (
-        SELECT substr(issue_date, 1, 7) AS month, total_cents
-        FROM invoices
-        WHERE status IN ('issued', 'part_paid', 'paid')
-          AND substr(issue_date, 1, 10) BETWEEN ? AND ?
+        SELECT substr(issue_date, 1, 7) AS month, total_cents,units
+        FROM bill_postings
+        WHERE substr(issue_date, 1, 10) BETWEEN ? AND ?
     ), sized AS (
-        SELECT month,
+        SELECT month,units,
                total_cents,
-               CASE WHEN total_cents < 100000 THEN 'under 1k'
-                    WHEN total_cents < 500000 THEN '1k-5k'
-                    WHEN total_cents < 2000000 THEN '5k-20k'
+               CASE WHEN abs(total_cents) < 100000 THEN 'under 1k'
+                    WHEN abs(total_cents) < 500000 THEN '1k-5k'
+                    WHEN abs(total_cents) < 2000000 THEN '5k-20k'
                     ELSE '20k+' END AS bucket,
-               CASE WHEN total_cents < 100000 THEN 1
-                    WHEN total_cents < 500000 THEN 2
-                    WHEN total_cents < 2000000 THEN 3
+               CASE WHEN abs(total_cents) < 100000 THEN 1
+                    WHEN abs(total_cents) < 500000 THEN 2
+                    WHEN abs(total_cents) < 2000000 THEN 3
                     ELSE 4 END AS bucket_rank
         FROM book
     )
     SELECT month,
            bucket,
-           count(*) AS invoices,
+           sum(units) AS invoices,
            sum(total_cents) AS total_cents
     FROM sized
     GROUP BY month, bucket, bucket_rank

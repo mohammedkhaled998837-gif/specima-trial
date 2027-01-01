@@ -14,33 +14,25 @@ from typing import Any
 from specima.clock import parse_date
 from specima.store.base import Database
 from specima.store.lookup import client_id_by_code
+from specima.store.money_days import as_of
 
 BALANCE_SQL = """
     SELECT c.code AS client,
            c.name AS name,
-           c.status AS status,
-           coalesce((SELECT sum(i.total_cents) FROM invoices i
-                     WHERE i.client_id = c.id AND i.status <> 'draft'
-                       AND substr(i.issue_date, 1, 10) <= ?), 0) AS invoiced_cents,
-           coalesce((SELECT sum(n.amount_cents) FROM credit_notes n
-                     JOIN invoices i ON i.id = n.invoice_id
-                     WHERE i.client_id = c.id
-                       AND substr(n.issued_on, 1, 10) <= ?), 0) AS credited_cents,
-           coalesce((SELECT sum(p.amount_cents) FROM payments p
-                     WHERE p.client_id = c.id AND p.status <> 'reversed'
-                       AND substr(p.received_on, 1, 10) <= ?), 0) AS received_cents,
-           coalesce((SELECT sum(i.total_cents - i.paid_cents - i.credited_cents)
-                     FROM invoices i
-                     WHERE i.client_id = c.id AND i.status IN ('issued', 'part_paid')), 0)
+           coalesce((SELECT json_extract(a.before_json,'$.status') FROM audit_entries a
+             WHERE a.action='client.status' AND a.entity_id=c.id
+               AND substr(a.at,1,10)>(SELECT day FROM cutoff)
+             ORDER BY a.at,a.rowid LIMIT 1),c.status) AS status,
+           coalesce(sum(m.billed),0) AS invoiced_cents,
+           coalesce(sum(m.credited),0) AS credited_cents,
+           coalesce(sum(m.cash),0) AS received_cents,
+           coalesce((SELECT sum(i.total_cents-i.paid_cents-i.credited_cents)
+             FROM invoices i WHERE i.client_id=c.id AND i.status IN ('issued','part_paid')),0)
                AS outstanding_cents,
-           coalesce((SELECT sum(p.amount_cents - coalesce((
-                        SELECT sum(a.amount_cents) FROM payment_allocations a
-                        WHERE a.payment_id = p.id AND a.reversed_at IS NULL), 0))
-                     FROM payments p
-                     WHERE p.client_id = c.id AND p.status <> 'reversed'
-                       AND substr(p.received_on, 1, 10) <= ?), 0) AS unapplied_cents
-    FROM clients c
+           coalesce(sum(m.cash-m.paid),0) AS unapplied_cents
+    FROM clients c LEFT JOIN journal m ON m.client_id=c.id
     WHERE (? IS NULL OR c.id = ?)
+    GROUP BY c.id
     ORDER BY outstanding_cents DESC, c.code
 """
 
@@ -52,7 +44,7 @@ def client_balance(
     day = parse_date(at[:10]).isoformat()
     client_id = None if client_code is None else client_id_by_code(database, client_code)
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(BALANCE_SQL, (day, day, day, day, client_id, client_id)):
+    for row in as_of(database, day, BALANCE_SQL, (client_id, client_id)):
         invoiced = int(str(row["invoiced_cents"] or 0))
         credited = int(str(row["credited_cents"] or 0))
         received = int(str(row["received_cents"] or 0))

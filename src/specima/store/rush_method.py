@@ -19,33 +19,21 @@ from specima.store.base import Database
 from specima.store.reports import day_window
 
 RUSH_SQL = """
-    WITH ordered AS (
-        SELECT t.id AS test_id,
-               t.rush AS rush,
-               t.price_cents AS price_cents,
-               m.code AS method,
-               m.name AS name
-        FROM sample_tests t
-        JOIN method_analytes ma ON ma.id = t.method_analyte_id
-        JOIN methods m ON m.id = ma.method_id
-        WHERE substr(t.ordered_at, 1, 10) BETWEEN ? AND ?
+    WITH activity AS (
+        SELECT ma.method_id AS method_id,1 AS tests,t.rush AS rush_tests,0 AS premium
+        FROM sample_tests t JOIN method_analytes ma ON ma.id=t.method_analyte_id
+        WHERE substr(t.ordered_at,1,10) BETWEEN ? AND ?
+        UNION ALL
+        SELECT ma.method_id,0,0,l.amount_cents-l.units*t.price_cents
+        FROM line_postings l JOIN sample_tests t ON t.id=l.sample_test_id
+        JOIN method_analytes ma ON ma.id=t.method_analyte_id
+        WHERE t.rush=1 AND l.kind='test' AND l.issue_date BETWEEN ? AND ?
     )
-    SELECT o.method AS method,
-           o.name AS name,
-           count(o.test_id) AS tests,
-           coalesce(sum(o.rush), 0) AS rush_tests,
-           coalesce(
-               sum(
-                   CASE WHEN o.rush = 1 AND v.id IS NOT NULL
-                        THEN l.amount_cents - o.price_cents ELSE 0 END
-               ),
-               0
-           ) AS premium_cents
-    FROM ordered o
-    LEFT JOIN invoice_lines l ON l.sample_test_id = o.test_id AND l.kind = 'test'
-    LEFT JOIN invoices v ON v.id = l.invoice_id AND v.status <> 'void'
-    GROUP BY o.method, o.name
-    ORDER BY premium_cents DESC, o.method
+    SELECT m.code AS method,m.name AS name,sum(a.tests) AS tests,
+           sum(a.rush_tests) AS rush_tests,sum(a.premium) AS premium_cents
+    FROM activity a JOIN methods m ON m.id=a.method_id
+    GROUP BY m.id
+    ORDER BY premium_cents DESC,m.code
 """
 
 
@@ -53,7 +41,7 @@ def rush_method(database: Database, *, since: str, until: str) -> list[dict[str,
     """Per method: the tests, the rushed ones, the rush share, and the premium billed."""
     start, end = day_window(since, until)
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(RUSH_SQL, (start, end)):
+    for row in database.query_all(RUSH_SQL, (start, end, start, end)):
         tests = int(str(row["tests"] or 0))
         rushed = int(str(row["rush_tests"] or 0))
         rows.append(

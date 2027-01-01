@@ -23,6 +23,7 @@ from specima.cli.support import (
 )
 from specima.store.billing import BillingRepository
 from specima.store.clients import ClientRepository
+from specima.store.corrections import correct
 from specima.store.db import Database
 from specima.store.files import INVOICE_COLUMNS, as_csv, invoice_rows
 from specima.store.payment_ledger import payments_for_invoice
@@ -126,7 +127,7 @@ def invoice_issue(
 
 @invoice.command("credit")
 @click.argument("invoice_id")
-@click.option("--amount", required=True, help="Amount to credit, e.g. 25.00.")
+@click.option("--amount", required=True, help="Net with --line, otherwise tax inclusive.")
 @click.option("--reason", required=True, help="Why the credit was issued.")
 @click.option("--issued-on", required=True, help="Date the credit note was issued.")
 @click.option(
@@ -182,7 +183,30 @@ def invoice_show(ctx: click.Context, database: Database, invoice_id: str) -> Non
     if found.status == "void":
         reason = last_reason(database, action="invoice.void", entity_id=found.id)
         lines.append(("voided", reason or "no reason recorded"))
-    emit_for(ctx, found.as_dict(), text=pair_lines(lines))
+    payload = found.as_dict()
+    changes = [
+        dict(row)
+        for row in database.query_all(
+            """SELECT c.corrected_on,l.position,c.description,c.quantity,c.reason,
+                  extra.number AS supplement
+           FROM line_corrections c JOIN invoice_lines l ON l.id=c.line_id
+           LEFT JOIN invoices extra ON extra.id=c.supplement_id
+           WHERE l.invoice_id=? ORDER BY c.rowid""",
+            (found.id,),
+        )
+    ]
+    if changes:
+        payload["corrections"] = changes
+        for item in changes:
+            lines.append(
+                (
+                    item["corrected_on"],
+                    f"line {item['position']} "
+                    f"{item['description']} x {item['quantity']} "
+                    f"{item['supplement'] or ''}",
+                )
+            )
+    emit_for(ctx, payload, text=pair_lines(lines))
 
 
 @invoice.command("export")
@@ -272,7 +296,7 @@ def invoice_list(
     due_before: str | None,
     target: Path | None,
 ) -> None:
-    """Every invoice, newest first, with what each still owes."""
+    """List sent bills. Use --status draft or --status void for other documents."""
     rows = BillingRepository(database).list_invoices(
         client_code=client_code, status=status, due_before=due_before
     )
@@ -291,3 +315,34 @@ def invoice_list(
         target=target,
         empty="no invoices match",
     )
+
+
+@invoice.command("correct")
+@click.argument("invoice_id")
+@click.option("--line", "position", required=True, type=click.IntRange(min=1))
+@click.option("--quantity", type=click.IntRange(min=0), help="New total quantity.")
+@click.option("--description", help="Corrected wording.")
+@click.option("--reason", required=True)
+@command_scope()
+def invoice_correct(
+    ctx: click.Context,
+    database: Database,
+    invoice_id: str,
+    position: int,
+    quantity: int | None,
+    description: str | None,
+    reason: str,
+) -> None:
+    """Post only the difference at the original price, even when paid."""
+    if quantity is None and description is None:
+        raise click.UsageError("Give --quantity or --description.")
+    result = correct(
+        BillingRepository(database),
+        actor=ctx.obj["actor"],
+        invoice_id=invoice_id,
+        position=position,
+        quantity=quantity,
+        description=description,
+        reason=reason,
+    )
+    emit_for(ctx, result, text=pair_lines(list(result.items())))

@@ -62,6 +62,13 @@ def invoice_from_quote(database: Database, *, actor: str, quote_id: str, issue_d
             issue_date=issued,
             quote_issue_date=str(quote["issue_date"]),
         )
+    carried = database.query_one(
+        "SELECT i.number FROM sample_tests t JOIN billed_work w ON w.sample_test_id=t.id "
+        "JOIN invoices i ON i.id=w.invoice_id WHERE t.quote_id=? AND i.status<>'void' LIMIT 1",
+        (quote_id,),
+    )
+    if carried is not None:
+        raise RuleViolation(f"Work already billed. Check invoice show {carried['number']}.")
     already = database.query_one("SELECT number FROM invoices WHERE quote_id = ?", (quote_id,))
     if already is not None:
         raise RuleViolation(

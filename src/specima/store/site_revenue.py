@@ -20,17 +20,15 @@ SITE_SQL = """
            c.name AS name,
            st.code AS site,
            st.name AS site_name,
-           substr(i.issue_date, 1, 4) AS year,
+           substr(l.issue_date, 1, 4) AS year,
            count(DISTINCT s.id) AS samples,
            sum(l.amount_cents) AS billed_cents
-    FROM invoice_lines l
-    JOIN invoices i ON i.id = l.invoice_id
-    JOIN clients c ON c.id = i.client_id
+    FROM line_postings l
+    JOIN clients c ON c.id = l.client_id
     JOIN sample_tests t ON t.id = l.sample_test_id
     JOIN samples s ON s.id = t.sample_id
     JOIN sites st ON st.id = s.site_id
-    WHERE i.status IN ('issued', 'part_paid', 'paid')
-      AND substr(i.issue_date, 1, 10) BETWEEN ? AND ?
+    WHERE substr(l.issue_date, 1, 10) BETWEEN ? AND ?
       AND (? IS NULL OR c.id = ?)
     GROUP BY st.id, year
     ORDER BY year, billed_cents DESC, st.code

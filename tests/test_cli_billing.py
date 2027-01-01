@@ -588,7 +588,7 @@ def test_a_credit_can_name_one_line_from_the_command_line(
         "1",
     )
     assert credited.exit_code == 0, credited.output
-    assert json.loads(credited.stdout)["credited_cents"] == 1000
+    assert json.loads(credited.stdout)["credited_cents"] == 1050
     wrong_line = _run(
         runner,
         db_path,

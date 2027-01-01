@@ -71,6 +71,7 @@ def apply_discount(
         amount=format_cents_plain(amount),
         reason=reason,
         issued_on=issued_on,
+        discount_bp=basis_points,
     )
     billing.audit.record(
         actor=actor,

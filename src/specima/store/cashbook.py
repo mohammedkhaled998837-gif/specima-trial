@@ -32,7 +32,7 @@ def _by_day(
 def cashbook(database: Database, *, since: str, until: str) -> list[dict[str, Any]]:
     """Every day in the window that moved money, oldest first, with a running figure.
 
-    A reversed payment is not money and is left out; a refund is money leaving, so it
+    A reversal offsets the receipt on its own day. A refund is money leaving, so it
     comes off the day it left rather than the day the payment arrived. Days with nothing
     on them are not listed - a page of zeros is not a cash book - and both ends of the
     window are included.
@@ -41,10 +41,10 @@ def cashbook(database: Database, *, since: str, until: str) -> list[dict[str, An
     received = _by_day(
         database,
         """
-        SELECT received_on AS day, count(*) AS payments,
+        SELECT received_on AS day, sum(units) AS payments,
                coalesce(sum(amount_cents), 0) AS amount_cents
-        FROM payments
-        WHERE status <> 'reversed' AND received_on >= ? AND received_on <= ?
+        FROM receipt_postings
+        WHERE received_on >= ? AND received_on <= ?
         GROUP BY day
         """,
         start,

@@ -20,18 +20,16 @@ from specima.store.reports import scope_and_rows
 INSTRUMENT_SQL = """
     SELECT i.code AS instrument,
            i.name AS name,
-           substr(inv.issue_date, 1, 4) AS year,
+           substr(l.issue_date, 1, 4) AS year,
            count(DISTINCT t.id) AS tests,
            sum(l.amount_cents) AS billed_cents
-    FROM invoice_lines l
-    JOIN invoices inv ON inv.id = l.invoice_id
+    FROM line_postings l
     JOIN sample_tests t ON t.id = l.sample_test_id
     JOIN method_analytes ma ON ma.id = t.method_analyte_id
     JOIN methods m ON m.id = ma.method_id
     JOIN instruments i ON i.id = m.instrument_id
-    WHERE inv.status IN ('issued', 'part_paid', 'paid')
-      AND substr(inv.issue_date, 1, 10) BETWEEN ? AND ?
-      AND (? IS NULL OR inv.client_id = ?)
+    WHERE substr(l.issue_date, 1, 10) BETWEEN ? AND ?
+      AND (? IS NULL OR l.client_id = ?)
     GROUP BY i.id, year
     ORDER BY year, billed_cents DESC, i.code
 """

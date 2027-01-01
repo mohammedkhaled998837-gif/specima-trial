@@ -18,6 +18,7 @@ from typing import Any
 from specima.clock import parse_date
 from specima.store.base import Database
 from specima.store.lookup import client_filter
+from specima.store.money_days import as_of
 from specima.store.reports import day_window
 
 
@@ -39,7 +40,9 @@ def days_to_pay(
     clauses = ["i.status = 'paid'", "i.paid_cents >= i.total_cents"]
     parameters: list[object] = []
     client_filter(database, clauses, parameters, client_code)
-    rows = database.query_all(
+    rows = as_of(
+        database,
+        end,
         f"""
         SELECT i.number AS number, i.issue_date AS issue_date, c.code AS client,
                c.name AS name, max(p.received_on) AS settled_on
@@ -105,7 +108,9 @@ def days_to_pay_by_month(
     clauses = ["i.status = 'paid'", "i.paid_cents >= i.total_cents"]
     parameters: list[object] = []
     client_filter(database, clauses, parameters, client_code)
-    rows = database.query_all(
+    rows = as_of(
+        database,
+        end,
         f"""
         SELECT i.number AS number, i.issue_date AS issue_date,
                max(p.received_on) AS settled_on

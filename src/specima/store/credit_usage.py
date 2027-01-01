@@ -14,6 +14,7 @@ from typing import Any
 
 from specima.clock import parse_date
 from specima.store.base import Database
+from specima.store.money_days import as_of
 from specima.store.money_reports import open_invoices
 
 NEAR_LIMIT_BP = 8_000
@@ -27,8 +28,8 @@ def credit_usage(database: Database, *, at: str) -> list[dict[str, Any]]:
         client_id = str(row["client_id"])
         owed[client_id] = owed.get(client_id, 0) + int(row["outstanding_cents"])
     rows: list[dict[str, Any]] = []
-    for client in database.query_all(
-        "SELECT id, code, name, credit_limit_cents FROM clients ORDER BY code", ()
+    for client in as_of(
+        database, at, "SELECT id, code, name, credit_limit_cents FROM clients ORDER BY code", ()
     ):
         limit = client["credit_limit_cents"]
         outstanding = owed.get(str(client["id"]), 0)

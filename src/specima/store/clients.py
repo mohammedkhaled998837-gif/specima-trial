@@ -252,7 +252,7 @@ def require_client_allows(database: Any, *, client_id: str, purpose: str) -> dic
 
     One function answers "may this client be given this?" so ordering, quoting and
     invoicing cannot drift apart on what a status means. ``purpose`` is ``work``
-    for new bench work and ``document`` for a new quote or invoice.
+    for new work, ``document`` for quotes and ``billing`` for completed work.
     """
     row = require_found(
         database.query_one("SELECT * FROM clients WHERE id = ?", (client_id,)),

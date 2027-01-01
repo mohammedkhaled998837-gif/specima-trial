@@ -22,7 +22,7 @@ CREDIT_SQL = """
            m.name AS name,
            count(n.id) AS credits,
            coalesce(sum(n.amount_cents), 0) AS credited_cents
-    FROM credit_notes n
+    FROM credit_postings n
     LEFT JOIN invoice_lines l ON l.id = n.invoice_line_id
     LEFT JOIN sample_tests t ON t.id = l.sample_test_id
     LEFT JOIN method_analytes ma ON ma.id = t.method_analyte_id

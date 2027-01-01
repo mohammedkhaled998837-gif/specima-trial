@@ -100,8 +100,8 @@ class TestRepository(Repository):
             """
             INSERT INTO sample_tests (
                 id, sample_id, method_analyte_id, status, ordered_at, due_at,
-                price_cents, rush, aliquot_id, quote_id
-            ) VALUES (?, ?, ?, 'ordered', ?, ?, ?, ?, ?, ?)
+                price_cents, rush, aliquot_id, quote_id, agreed_rush_bp
+            ) VALUES (?, ?, ?, 'ordered', ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 test_id,
@@ -113,6 +113,7 @@ class TestRepository(Repository):
                 1 if rush else 0,
                 aliquot_id,
                 quote_id,
+                price.rush_surcharge_bp,
             ),
         )
         test = self.get_test(test_id)

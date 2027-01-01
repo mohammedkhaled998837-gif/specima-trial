@@ -200,6 +200,7 @@ from specima.cli.reports_money import (
     report_invoice_fate,
     report_invoice_size,
     report_late_fee_candidates,
+    report_movements,
     report_part_payments,
     report_price_gap,
     report_receivable_trend,
@@ -402,6 +403,7 @@ report.add_command(report_aliquot_gap)
 report.add_command(report_amendments)
 report.add_command(report_amendment_methods)
 report.add_command(report_client_balance)
+report.add_command(report_movements)
 report.add_command(report_client_credit)
 report.add_command(report_credit_age)
 report.add_command(report_credit_headroom)

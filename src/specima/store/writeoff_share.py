@@ -20,10 +20,9 @@ INVOICED_SQL = """
     SELECT c.code AS client,
            c.name AS name,
            coalesce(sum(i.total_cents), 0) AS invoiced_cents
-    FROM invoices i
+    FROM bill_postings i
     JOIN clients c ON c.id = i.client_id
-    WHERE i.status IN ('issued', 'part_paid', 'paid')
-      AND substr(i.issue_date, 1, 10) BETWEEN ? AND ?
+    WHERE substr(i.issue_date, 1, 10) BETWEEN ? AND ?
       AND (? IS NULL OR c.id = ?)
     GROUP BY c.id
 """

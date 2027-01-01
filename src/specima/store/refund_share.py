@@ -21,10 +21,9 @@ RECEIVED_SQL = """
            c.name AS name,
            substr(p.received_on, 1, 7) AS month,
            coalesce(sum(p.amount_cents), 0) AS received_cents
-    FROM payments p
+    FROM receipt_postings p
     JOIN clients c ON c.id = p.client_id
-    WHERE p.status <> 'reversed'
-      AND substr(p.received_on, 1, 10) BETWEEN ? AND ?
+    WHERE substr(p.received_on, 1, 10) BETWEEN ? AND ?
       AND (? IS NULL OR c.id = ?)
     GROUP BY c.id, month
 """

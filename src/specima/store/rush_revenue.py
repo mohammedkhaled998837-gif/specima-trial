@@ -19,16 +19,14 @@ from specima.store.reports import scope_and_rows
 RUSH_SQL = """
     SELECT c.code AS client,
            c.name AS name,
-           substr(i.issue_date, 1, 7) AS month,
+           substr(l.issue_date, 1, 7) AS month,
            coalesce(sum(CASE WHEN l.kind = 'rush' THEN l.amount_cents ELSE 0 END), 0)
                AS rush_cents,
            coalesce(sum(CASE WHEN l.kind <> 'rush' THEN l.amount_cents ELSE 0 END), 0)
                AS base_cents
-    FROM invoices i
-    JOIN clients c ON c.id = i.client_id
-    JOIN invoice_lines l ON l.invoice_id = i.id
-    WHERE i.status IN ('issued', 'part_paid', 'paid')
-      AND substr(i.issue_date, 1, 10) BETWEEN ? AND ?
+    FROM line_postings l
+    JOIN clients c ON c.id = l.client_id
+    WHERE substr(l.issue_date, 1, 10) BETWEEN ? AND ?
       AND (? IS NULL OR c.id = ?)
     GROUP BY c.id, month
     ORDER BY month, rush_cents DESC, c.code
