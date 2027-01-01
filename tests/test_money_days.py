@@ -212,6 +212,37 @@ def test_future_money_and_duplicate_references_are_refused(office: Office) -> No
         assert office.data(f"report deposit-slip --on {day} --method cash")["total_cents"] == 1500
 
 
+def test_a_correction_that_fails_leaves_nothing_behind(
+    office: Office, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bill = office.bill(units=10)
+    office.pay(bill, "P", "1050")
+    office.day("2026-04-10")
+    before = office.run(f"report ledger --client NW-1 {APRIL}")
+    record = AuditLog.record
+
+    def fail(self: AuditLog, **entry: Any) -> Any:
+        if entry["action"] == "invoice.correct":
+            raise OSError("disk full")
+        return record(self, **entry)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AuditLog, "record", fail)
+        result = office.runner.invoke(
+            main,
+            [
+                "--db",
+                str(office.db.path),
+                *f"invoice correct {bill} --line 2 --quantity 9 --reason count".split(),
+            ],
+        )
+        assert result.exit_code != 0
+    assert office.run(f"report ledger --client NW-1 {APRIL}") == before
+    assert office.data(f"invoice credits {bill}") == []
+    shown = office.data(f"invoice show {bill}")
+    assert (shown["paid_cents"], shown["status"]) == (105000, "paid")
+
+
 WINDOW_REPORTS = [
     "analyte-mix",
     "matrix-mix",

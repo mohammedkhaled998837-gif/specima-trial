@@ -323,7 +323,7 @@ def invoice_list(
 @click.option("--quantity", type=click.IntRange(min=0), help="New total quantity.")
 @click.option("--description", help="Corrected wording.")
 @click.option("--reason", required=True)
-@command_scope()
+@command_scope(write=True)
 def invoice_correct(
     ctx: click.Context,
     database: Database,
