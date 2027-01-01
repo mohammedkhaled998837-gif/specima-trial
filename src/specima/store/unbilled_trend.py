@@ -6,8 +6,8 @@ doubles while the work stays flat is a clerk who stopped, and a pile that grows 
 month that was busier than usual.
 
 This reads the pile at the end of each month in the window and sets each month beside the one before
-it. The value is the price the tests were ordered at, and a test counts once it is released and no
-invoice line names it - the same rule the unbilled report uses, so the two tables agree.
+it. A test counts from its release until an invoice names it, at the price the invoice run would
+charge - the unbilled report's own figures, so the two tables agree.
 """
 
 from typing import Any

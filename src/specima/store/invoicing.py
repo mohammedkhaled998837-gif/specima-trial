@@ -25,6 +25,15 @@ from specima.store.money_days import correction_steps, money_day
 if TYPE_CHECKING:  # the invoice record lives beside the repository that returns it
     from specima.store.billing import Invoice
 
+# The surcharge agreed when the test was ordered, or for older orders the list of that day.
+RUSH_BP_SQL = """coalesce(st.agreed_rush_bp, (
+    SELECT pli.rush_surcharge_bp FROM price_list_items pli
+    JOIN price_lists pl ON pl.id = pli.price_list_id
+    WHERE pl.client_id = s.client_id AND pli.method_analyte_id = st.method_analyte_id
+      AND pl.effective_from <= substr(s.collected_at, 1, 10)
+      AND (pl.effective_to IS NULL OR pl.effective_to >= substr(s.collected_at, 1, 10))
+    ORDER BY pl.effective_from DESC LIMIT 1), 0)"""
+
 
 @record
 class InvoiceDraft:
@@ -88,15 +97,12 @@ def draft_invoice(
     rows = invoices.database.query_all(
         """
         SELECT st.id AS id, st.price_cents AS price_cents, st.rush AS rush,
-               s.code AS sample, a.name AS analyte, m.code AS method,
+               q.number AS quote_number, s.code AS sample, a.name AS analyte, m.code AS method,
                coalesce(prior.tax_rate_bp, q.tax_rate_bp) AS prior_rate,
                old.unit_price_cents AS prior_price,
-               coalesce(st.agreed_rush_bp, (SELECT pli.rush_surcharge_bp FROM price_list_items pli
-                JOIN price_lists pl ON pl.id = pli.price_list_id
-                WHERE pl.client_id = s.client_id AND pli.method_analyte_id = st.method_analyte_id
-                  AND pl.effective_from <= substr(s.collected_at,1,10)
-                  AND (pl.effective_to IS NULL OR pl.effective_to >= substr(s.collected_at,1,10))
-                ORDER BY pl.effective_from DESC LIMIT 1), 0) AS rush_bp
+               """
+        + RUSH_BP_SQL
+        + """ AS rush_bp
         FROM sample_tests st
         JOIN samples s ON s.id = st.sample_id
         JOIN method_analytes ma ON ma.id=st.method_analyte_id
@@ -149,7 +155,7 @@ def draft_invoice(
             str(row["id"]),
             int(row["prior_price"])
             if row["prior_price"] is not None
-            else _line_amount(int(row["price_cents"]), bool(row["rush"]), int(row["rush_bp"])),
+            else line_amount(int(row["price_cents"]), bool(row["rush"]), int(row["rush_bp"])),
         )
         for row in rows
     )
@@ -159,9 +165,15 @@ def draft_invoice(
         for row in rows
     }
     if len(rates) > 1:
+        quotes = sorted(
+            {str(row["quote_number"]) for row in rows if row["quote_number"] is not None}
+        )
+        steps = "".join(
+            f"Use quote invoice {quote} --issue-date {issued.isoformat()}. " for quote in quotes
+        )
         raise RuleViolation(
-            "Different tax rates. Bill accepted quotes separately or reissue each voided bill "
-            "before building the remaining work."
+            "Different tax rates. Bill each accepted quote on its own and reissue each voided "
+            f"bill before building the remaining work. {steps}".rstrip()
         )
     rate = rates.pop()
     tax = apply_basis_points(net, rate)
@@ -268,7 +280,7 @@ def build_invoice(
     return invoice
 
 
-def _line_amount(price_cents: int, rush: bool, surcharge_bp: int) -> int:
+def line_amount(price_cents: int, rush: bool, surcharge_bp: int) -> int:
     """The charge for one test: its price plus the rush surcharge when it was rushed."""
     if not rush or surcharge_bp <= 0:
         return price_cents

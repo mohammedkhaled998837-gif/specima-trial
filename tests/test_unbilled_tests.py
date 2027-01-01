@@ -1,11 +1,12 @@
 """The per-test view of the unbilled work.
 
 The rules worth testing are that a test on an invoice line is not listed, that the list is ordered
-by due date so the run can be worked from the top, and that a test carries its price.
+by release so the run can be worked from the top, and that a test carries its price.
 """
 
 from __future__ import annotations
 
+from billing_setup import seed_release
 from lab_setup import CLIENT, METHOD_ANALYTE, START
 from specima.clock import FixedClock, format_instant
 from specima.ids import new_id
@@ -13,11 +14,12 @@ from specima.store.db import Database
 from specima.store.unbilled import unbilled_tests
 
 NOW = format_instant(START)
+HOLD = "2027-06-30T08:00:00Z"  # far after every report day: it must not matter
 CLOCK = FixedClock(START)
 AT = "2026-10-31"
 
 
-def _test(database: Database, *, suffix: str, due: str, price: int) -> str:
+def _test(database: Database, *, suffix: str, released: str, price: int) -> str:
     sample = new_id("smp", clock=CLOCK, random_source=lambda _: (suffix.encode() * 10)[:10])
     database.execute(
         """
@@ -35,23 +37,24 @@ def _test(database: Database, *, suffix: str, due: str, price: int) -> str:
             id, sample_id, method_analyte_id, status, ordered_at, due_at, price_cents, rush
         ) VALUES (?, ?, ?, 'released', '2026-10-01T09:00:00Z', ?, ?, 0)
         """,
-        (test, sample, METHOD_ANALYTE, due, price),
+        (test, sample, METHOD_ANALYTE, HOLD, price),
     )
+    seed_release(database, test, on=released[:10])
     return test
 
 
-def test_the_list_is_oldest_due_first(database: Database) -> None:
-    _test(database, suffix="a", due="2026-10-20", price=2_000)
-    _test(database, suffix="b", due="2026-10-05", price=3_000)
+def test_the_list_is_oldest_release_first(database: Database) -> None:
+    _test(database, suffix="a", released="2026-10-20", price=2_000)
+    _test(database, suffix="b", released="2026-10-05", price=3_000)
     rows = unbilled_tests(database, at=AT)
-    assert [(row["due_on"], row["price_cents"], row["days"]) for row in rows] == [
+    assert [(row["released_on"], row["price_cents"], row["days"]) for row in rows] == [
         ("2026-10-05", 3_000, 26),
         ("2026-10-20", 2_000, 11),
     ]
 
 
 def test_a_billed_test_is_not_listed(database: Database) -> None:
-    test = _test(database, suffix="c", due="2026-10-05", price=3_000)
+    test = _test(database, suffix="c", released="2026-10-05", price=3_000)
     invoice = new_id("inv", clock=CLOCK)
     database.execute(
         """

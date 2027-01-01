@@ -409,8 +409,8 @@ def _unapplied_footer(rows: Sequence[Mapping[str, Any]]) -> str:
     return f"\n{total} cents unapplied across {len(rows)} accounts"
 
 
-UNBILLED_COLUMNS = ("client", "name", "tests", "value_cents", "oldest_due", "oldest_days")
-UNBILLED_TEST_COLUMNS = ("test", "sample", "client", "method", "due_on", "days", "price_cents")
+UNBILLED_COLUMNS = ("client", "name", "tests", "value_cents", "oldest_release", "oldest_days")
+UNBILLED_TEST_COLUMNS = ("test", "sample", "client", "method", "released_on", "days", "price_cents")
 
 
 @click.command("unbilled")
@@ -519,7 +519,7 @@ report_unbilled_method = moment_report(
     ReportSpec(
         "unbilled-by-method",
         unbilled_by_method,
-        ("method", "name", "tests", "value_cents", "oldest_due", "oldest_days"),
+        ("method", "name", "tests", "value_cents", "oldest_release", "oldest_days"),
         "every released test is on an invoice",
         "Finished work no invoice has claimed, grouped by the method that produced it.",
         "Write the methods here as a delimited file.",

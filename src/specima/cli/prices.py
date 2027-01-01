@@ -4,11 +4,8 @@ from __future__ import annotations
 
 import click
 
-from specima.cli.support import (
-    command_scope,
-    emit_record,
-    emit_table,
-)
+from specima.cli.render import emit_for, pair_lines
+from specima.cli.support import command_scope, emit_table
 from specima.domain.pricing import RUSH_HELP
 from specima.errors import InputError
 from specima.money import parse_cents
@@ -75,15 +72,16 @@ def price_set(
             price_cents=parse_cents(amount),
             rush_surcharge_bp=surcharge,
         )
-    emit_record(
-        ctx,
-        stored,
-        "client_code",
-        "list_name",
-        "effective_from",
-        "price_cents",
-        "rush_surcharge_bp",
-    )
+        warning = PriceRepository(database).overlap_warning(
+            client_id=client.id, method_analyte_id=method_analyte_id, price=stored
+        )
+    payload = stored.as_dict()
+    fields = ("client_code", "list_name", "effective_from", "price_cents", "rush_surcharge_bp")
+    text = pair_lines([(field.replace("_", " "), payload[field]) for field in fields])
+    if warning:
+        payload["warning"] = warning
+        text += "\n" + warning
+    emit_for(ctx, payload, text=text)
 
 
 @price.command("list")

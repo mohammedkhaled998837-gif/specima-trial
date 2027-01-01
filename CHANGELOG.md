@@ -10,6 +10,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- `price set` warns when two lists price the same test on the same day and names the command that
+  ends the earlier one. The refusal at the order says the same.
 - `invoice correct NUMBER --line N --quantity COUNT --reason TEXT` corrects a sent or paid
   line at its original price and tax rate. A decrease frees excess cash and an increase
   issues a separate invoice. Use `--description` to correct the wording.
@@ -18,6 +20,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- The four unbilled reports list work from its release day, at the price the invoice run charges
+  with the rush premium. They hid it until the sample's hold date. The columns are now
+  `oldest_release` and `released_on`.
+- A bill with different tax rates names the `quote invoice` command for each quote.
 - Rush prices accept up to 10000 basis points (5000 is 50%). Migration 0024 keeps
   existing agreements. A rush order warns when no surcharge applies.
 - Rush revenue, pace and method use the premium inside each billed test.

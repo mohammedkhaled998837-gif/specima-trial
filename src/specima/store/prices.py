@@ -15,7 +15,7 @@ from datetime import date
 from typing import Any
 
 from specima.clock import parse_date
-from specima.domain.pricing import validate_rush_bp
+from specima.domain.pricing import overlap_message, overlapping, validate_rush_bp
 from specima.errors import InputError, NotFoundError, RuleViolation, require_found
 from specima.ids import new_id
 from specima.money import apply_basis_points
@@ -115,6 +115,25 @@ class PriceRepository(Repository):
             price_cents=clean_price,
             rush_surcharge_bp=clean_bp,
         )
+
+    def overlap_warning(
+        self, *, client_id: str, method_analyte_id: str, price: PriceListItem
+    ) -> str | None:
+        """What to do when another list prices the same test on a day this price covers."""
+        start, end = _window(price.effective_from, price.effective_to)
+        together = overlapping(
+            [
+                entry
+                for entry in entries_for_client(self.database, client_id)
+                if entry.method_analyte_id == method_analyte_id
+            ],
+            start,
+            end,
+        )
+        if len(together) < 2:
+            return None
+        first = max(start, *(entry.effective_from or start for entry in together))
+        return "Saved, but " + overlap_message(first, overlapping(together, first, first))
 
     def _codes_for(self, method_analyte_id: str) -> dict[str, Any]:
         """The method and analyte codes of the pair being priced."""

@@ -29,6 +29,7 @@ def entries_for_client(database: Any, client_id: str) -> list[PriceEntry]:
         SELECT pli.method_analyte_id AS method_analyte_id,
                pli.price_cents AS price_cents,
                pli.rush_surcharge_bp AS rush_surcharge_bp,
+               pl.name AS list_name,
                pl.effective_from AS effective_from,
                pl.effective_to AS effective_to
         FROM price_list_items pli
@@ -46,6 +47,7 @@ def entries_for_client(database: Any, client_id: str) -> list[PriceEntry]:
             effective_to=(
                 None if row["effective_to"] is None else parse_date(str(row["effective_to"]))
             ),
+            list_name=str(row["list_name"]),
         )
         for row in rows
     ]

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from billing_setup import seed_release
 from lab_setup import CLIENT, METHOD_ANALYTE, START
 from specima.cli.main import main
 from specima.clock import format_instant
@@ -31,10 +32,11 @@ def db_path(database: Database) -> str:
         INSERT INTO sample_tests (
             id, sample_id, method_analyte_id, status, ordered_at, due_at, price_cents, rush
         ) VALUES ('tst-ub-1', 'smp-ub-1', ?, 'released', '2026-02-01T08:00:00Z',
-                  '2026-02-10T08:00:00Z', 4000, 0)
+                  '2027-06-30T08:00:00Z', 4000, 0)
         """,
         (METHOD_ANALYTE,),
     )
+    seed_release(database, "tst-ub-1", on="2026-02-10")
     return str(database.path)
 
 

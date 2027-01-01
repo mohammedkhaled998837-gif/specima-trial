@@ -29,8 +29,8 @@ METHOD_ANALYTE = new_id("mta", clock=CLOCK, random_source=lambda n: b"\x05" * n)
 TEST = new_id("tst", clock=CLOCK, random_source=lambda n: b"\x06" * n)
 
 
-def seed_release(database: Database, test_id: str) -> None:
-    """Give a synthetic March test the result and release event the bench writes."""
+def seed_release(database: Database, test_id: str, *, on: str = "2026-03-14") -> None:
+    """Give a synthetic test the result and release event the bench writes."""
     result_id = new_id("res", clock=database.clock)
     database.execute(
         """
@@ -45,9 +45,9 @@ def seed_release(database: Database, test_id: str) -> None:
     database.execute(
         """
         INSERT INTO audit_entries (id, at, actor, action, entity_type, entity_id)
-        VALUES (?, '2026-03-14T10:00:00Z', 'nour', 'result.release', 'result', ?)
+        VALUES (?, ?, 'nour', 'result.release', 'result', ?)
         """,
-        (new_id("aud", clock=database.clock), result_id),
+        (new_id("aud", clock=database.clock), f"{on}T10:00:00Z", result_id),
     )
 
 

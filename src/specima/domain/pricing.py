@@ -10,7 +10,7 @@ Money is integer cents throughout and the surcharge is rounded once, at the end,
 so a rush test never costs a cent more than the arithmetic says.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from specima.errors import InputError, RuleViolation
@@ -36,6 +36,7 @@ class PriceEntry:
     rush_surcharge_bp: int = 0
     effective_from: date | None = None
     effective_to: date | None = None
+    list_name: str = ""
 
     def __post_init__(self) -> None:
         if isinstance(self.price_cents, bool) or not isinstance(self.price_cents, int):
@@ -76,6 +77,36 @@ class ResolvedPrice:
         return self.price_cents + self.surcharge_cents
 
 
+def overlapping(entries: list[PriceEntry], start: date, end: date | None) -> list[PriceEntry]:
+    """The entries in force on at least one day of a window, which may have no last day."""
+    return [
+        entry
+        for entry in entries
+        if (end is None or entry.effective_from is None or entry.effective_from <= end)
+        and (entry.effective_to is None or entry.effective_to >= start)
+    ]
+
+
+def overlap_message(on_date: date, entries: list[PriceEntry]) -> str:
+    """Name the lists that are in force together and the command that separates them."""
+    ordered = sorted(entries, key=lambda entry: entry.effective_from or date.min)
+    earlier, later = ordered[-2:]
+    lists = " and ".join(f'"{e.list_name}" from {e.effective_from}' for e in (earlier, later))
+    text = f"more than one price is in force for this test on {on_date}: {lists}. "
+    if (
+        earlier.effective_from is None
+        or later.effective_from is None
+        or earlier.effective_from == later.effective_from
+    ):
+        return text + "Both start on the same day, so keep their prices on one list."
+    last = later.effective_from - timedelta(days=1)
+    return text + (
+        f'End the earlier list: price set --name "{earlier.list_name}" '
+        f"--from {earlier.effective_from} --to {last} with its client, method, analyte, amount "
+        "and rush basis points. The last day holds for every price on that list."
+    )
+
+
 def resolve_price(
     method_analyte_id: str,
     on_date: date,
@@ -94,7 +125,7 @@ def resolve_price(
     ]
     if len(matching) > 1:
         raise RuleViolation(
-            "more than one price is in force for this test",
+            overlap_message(on_date, matching),
             method_analyte_id=method_analyte_id,
             on=on_date.isoformat(),
             count=len(matching),

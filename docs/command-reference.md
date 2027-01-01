@@ -247,6 +247,8 @@ A negotiated price is what one client pays for one test inside a window. Orderin
 a test resolves it: the price in force on the day the sample was collected wins,
 and the catalog price answers when the client has no agreement covering that day.
 The price and rush rate in force on the collection date are saved when the test is ordered.
+`price set` warns when another list already prices the same test on one of its days, and names the
+command that ends the earlier list. Until then ordering that test is refused.
 Use `price set --rush-bp` with 0 to 10000 whole basis points. For example, 5000 is 50%.
 On a 25.00 test that adds 12.50 before tax. `price copy` preserves the rush rate even
 when the base price changes. With no rate, `test order --rush` still places the order
@@ -702,8 +704,7 @@ because that is where a billing rule is missing - a test type the invoice builde
 cannot resolve, a release the clerk cannot see.
 
 Each row is one method with the count, the value and the wait of its oldest unbilled test, the
-costliest method first. The age is counted from the due date, so work released before it was due is
-not called late, and work due after the report day is not listed at all.
+costliest method first. The release day, the value and the age follow `report unbilled`.
 
 Exit: `0`; `2` when the day is not a date or the client code is unknown.
 
@@ -725,11 +726,11 @@ is unknown.
 
 The unbilled report says how much money sits on released work and the per-test report says which
 tests; neither says whether the pile is a week old or a year. This bands the unbilled money by the
-days since each test was due - up to 30, 31 to 60, 61 to 90 and beyond - with the count, the value,
+days since each test was released - up to 30, 31 to 60, 61 to 90 and beyond - with the count, the value,
 the oldest wait and the share of everything unbilled.
 
-Work a week past its due date is a billing run that has not happened yet; work a year past it is a
-dispute or a rule that has never worked. Only work due on or before the report day counts.
+Work released a week ago is a billing run that has not happened yet; work released a year ago is a
+dispute or a rule that has never worked.
 
 Exit: `0`; `2` when the day is not a date or the client code is unknown.
 
@@ -739,10 +740,10 @@ A released test is work the laboratory has done and can charge for. When it sits
 is money that exists and has not been asked for, and the revenue reports cannot show it: they read the
 invoices, and this work is exactly what is missing from them.
 
-Each row is a client with the released tests on no invoice, what they are worth, and the oldest due
-date among them with the days since it passed. The age is counted from the due date rather than from
-the release: work released before it was due is not late for billing, and work due after the report
-day is not billed yet for the ordinary reason.
+Each row is a client with the released tests on no invoice, what they are worth, and the oldest
+release among them with the days since. A test counts from the day its result was first released,
+whatever its hold date. Its value is what `invoice build` would charge before tax, rush premium
+included, so the two agree at month end. `--detail` lists the tests, oldest release first.
 
 Exit: `0`; `2` when the day is not a date or the client code is unknown.
 
