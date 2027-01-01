@@ -5,9 +5,8 @@ client's tax rate and a validity window. When the client rings about an offer th
 question is what was quoted, at what price, and until when - and when the offer was accepted, the
 next question is which invoice carried it.
 
-This reads the quote and the invoice lines that name the same quoted tests, so the answer includes
-the work that followed the offer. A quote with no invoice against it yet is the ordinary case and
-reads as one.
+Follow the quote's own invoices and tests. Older work without a quote link can
+only be matched by account and method-analyte.
 """
 
 from typing import Any
@@ -43,13 +42,28 @@ LINES_SQL = """
 """
 
 INVOICES_SQL = """
-    SELECT DISTINCT i.number AS number, i.status AS status, i.issue_date AS issue_date,
-           i.total_cents AS total_cents
-    FROM quote_lines l
-    JOIN sample_tests t ON t.method_analyte_id = l.method_analyte_id
-    JOIN invoice_lines il ON il.sample_test_id = t.id
-    JOIN invoices i ON i.id = il.invoice_id
-    WHERE l.quote_id = ?
+    WITH RECURSIVE offer AS (SELECT id,client_id FROM quotes WHERE id=?),
+    documents(id) AS (
+        SELECT i.id FROM invoices i JOIN offer q ON i.quote_id=q.id
+        UNION
+        SELECT w.invoice_id FROM billed_work w
+        JOIN sample_tests t ON t.id=w.sample_test_id
+        JOIN offer q ON t.quote_id=q.id
+        UNION
+        SELECT i.id FROM invoices i JOIN documents d ON d.id=i.reissued_from_id
+    )
+    SELECT i.number, i.status, i.issue_date, i.total_cents
+    FROM invoices i JOIN offer q ON i.client_id=q.client_id
+    WHERE i.id IN (SELECT id FROM documents) OR (
+        NOT EXISTS (SELECT 1 FROM documents)
+        AND NOT EXISTS (SELECT 1 FROM sample_tests WHERE quote_id=q.id)
+        AND EXISTS (
+            SELECT 1 FROM invoice_lines il
+            JOIN sample_tests t ON t.id=il.sample_test_id
+            JOIN quote_lines l ON l.method_analyte_id=t.method_analyte_id
+            WHERE il.invoice_id=i.id AND l.quote_id=q.id AND t.quote_id IS NULL
+        )
+    )
     ORDER BY i.issue_date, i.number
 """
 

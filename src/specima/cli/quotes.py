@@ -96,7 +96,7 @@ def quote_create(
 @click.argument("quote_id")
 @command_scope(write=False)
 def quote_show(ctx: click.Context, database: Database, quote_id: str) -> None:
-    """Show one quote, its lines and its total."""
+    """Show a quote, its total and the ordered and remaining quantities per line."""
     found = QuoteRepository(database).get_quote(quote_id)
     head = pair_lines(
         [
@@ -112,6 +112,7 @@ def quote_show(ctx: click.Context, database: Database, quote_id: str) -> None:
     )
     detail = "\n".join(
         f"{line.description}  {line.quantity} x {line.unit_price_cents} = {line.amount_cents}"
+        f"  ({line.ordered} ordered, {line.remaining} remaining)"
         for line in found.lines
     )
     emit_for(ctx, found.as_dict(), text=f"{head}\n{detail}")
@@ -143,7 +144,7 @@ def quote_list(ctx: click.Context, database: Database, client_code: str | None) 
 @click.option("--sample", "sample_code", required=True, help="Code of the sample to test.")
 @command_scope(write=True)
 def quote_order(ctx: click.Context, database: Database, quote_id: str, sample_code: str) -> None:
-    """Order the quoted tests on a sample, at the prices the quote promised."""
+    """Order one of each remaining test on a new sample at the quoted prices."""
     sample = require_found(
         SampleRepository(database).by_code(sample_code.strip().upper()),
         "no such sample",

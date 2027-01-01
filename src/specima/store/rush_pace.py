@@ -1,6 +1,6 @@
 """Whether the rush premium is growing, month by month, against the same month a year ago.
 
-Rush work is billed as its own line, and a month of it says very little: the premium moves with the
+A month of rush work says very little on its own. The premium moves with the
 work, and the work is seasonal. Read against the same month a year earlier it says whether clients
 are asking for the queue to be jumped more often, which is what the premium is for, or whether the
 desk is discounting it away.

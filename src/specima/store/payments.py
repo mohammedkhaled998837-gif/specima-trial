@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from specima.clock import parse_date, parse_instant
 from specima.domain.balance import is_open, outstanding_cents, status_after_money
 from specima.domain.state import advance
-from specima.errors import InputError, RuleViolation, StateError, require_found
+from specima.errors import DuplicateError, InputError, RuleViolation, StateError, require_found
 from specima.ids import new_id, validate_id
 from specima.money import parse_cents
 from specima.store.billing_contract import Billing
@@ -67,6 +67,14 @@ def record_payment(
         message="a payment cannot be received in the future",
         field="received_on",
     )
+    reference = require_text(reference, "payment reference")
+    existing = payments.database.scalar("SELECT id FROM payments WHERE reference=?", (reference,))
+    if existing is not None:
+        raise DuplicateError(
+            f"Reference {reference!r} is already used by payment {existing}",
+            reference=reference,
+            payment_id=existing,
+        )
     payment_id = new_id("pay", clock=payments.database.clock)
     payments.database.execute(
         """
@@ -77,7 +85,7 @@ def record_payment(
         """,
         (
             payment_id,
-            require_text(reference, "payment reference"),
+            reference,
             client_id,
             parse_date(received_on).isoformat(),
             cents,

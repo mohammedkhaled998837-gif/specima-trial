@@ -8,8 +8,9 @@ purchase order both start from, and the share column says which kind pays for th
 
 Each row is a matrix over the samples received in the window: how many arrived, how many tests they
 carried, the tests per sample, what the tests were billed at, and the share of the window's
-billing in basis points. Billing counts the test lines of invoices that were not voided, so a credit
-or a rush premium is not part of it. The matrix that earned most comes first.
+billing in basis points. Test lines include rush premiums.
+Voids reverse the charges on the void date.
+The matrix that earned most comes first.
 """
 
 from typing import Any

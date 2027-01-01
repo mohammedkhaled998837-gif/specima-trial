@@ -9,6 +9,8 @@ from specima.cli.support import (
     emit_record,
     emit_table,
 )
+from specima.domain.pricing import RUSH_HELP
+from specima.errors import InputError
 from specima.money import parse_cents
 from specima.store.catalog import CatalogRepository
 from specima.store.clients import ClientRepository
@@ -39,7 +41,7 @@ def price() -> None:
 @click.option("--method", "method_code", required=True, help="Method code, e.g. IC-NO3.")
 @click.option("--analyte", "analyte_code", required=True, help="Analyte code, e.g. NO3.")
 @click.option("--amount", required=True, help="Negotiated price, e.g. 18.00.")
-@click.option("--rush-bp", default=0, show_default=True, help="Rush surcharge in basis points.")
+@click.option("--rush-bp", default=0, show_default=True, type=str, help=RUSH_HELP)
 @command_scope(write=True)
 def price_set(
     ctx: click.Context,
@@ -51,9 +53,13 @@ def price_set(
     method_code: str,
     analyte_code: str,
     amount: str,
-    rush_bp: int,
+    rush_bp: str,
 ) -> None:
     """Put one negotiated price in force for a client."""
+    try:
+        surcharge = int(rush_bp)
+    except ValueError as exc:
+        raise InputError(RUSH_HELP, bp=rush_bp) from exc
     client = ClientRepository(database).by_code_or_fail(client_code)
     method_analyte_id = CatalogRepository(database).method_analyte_id(
         method_code.strip().upper(), analyte_code.strip().upper()
@@ -67,7 +73,7 @@ def price_set(
             effective_to=effective_to,
             method_analyte_id=method_analyte_id,
             price_cents=parse_cents(amount),
-            rush_surcharge_bp=rush_bp,
+            rush_surcharge_bp=surcharge,
         )
     emit_record(
         ctx,
@@ -115,7 +121,10 @@ def price_copy(
     effective_to: str | None,
     uplift_bp: int,
 ) -> None:
-    """Copy one client's agreed prices onto another, with an optional uplift."""
+    """Copy one client's agreed prices onto another, including rush basis points (5000 is 50%).
+
+    The optional uplift changes only the base prices.
+    """
     repository = ClientRepository(database)
     source = repository.by_code_or_fail(from_code)
     target = repository.by_code_or_fail(to_code)

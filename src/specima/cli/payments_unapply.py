@@ -8,7 +8,7 @@ payment and the invoices it settles.
 import click
 
 from specima.cli.render import emit_for, pair_lines, table
-from specima.cli.support import command_scope, emit_record
+from specima.cli.support import command_scope, document_id, emit_record
 from specima.money import parse_cents
 from specima.store.billing import BillingRepository
 from specima.store.db import Database
@@ -68,8 +68,8 @@ def payment_split(
         invoice_id, _, amount = line.partition(":")
         if not invoice_id or not amount:
             raise click.BadParameter("give each line as INVOICE_ID:AMOUNT", param_hint="--line")
-        ident = database.scalar("SELECT id FROM invoices WHERE number = ?", (invoice_id.strip(),))
-        parsed.append((str(ident or invoice_id.strip()), amount.strip()))
+        ident = document_id(database, "invoice", invoice_id.strip())
+        parsed.append((ident, amount.strip()))
     with database.transaction():
         applied = BillingRepository(database).split_payment(
             actor=ctx.obj["actor"], payment_id=payment_id, lines=parsed

@@ -25,9 +25,9 @@ from specima.store.clients import require_client_allows
 from specima.store.prices import catalog_prices, entries_for_client
 from specima.store.quote_records import Quote, QuotedItem, QuoteLine
 from specima.store.quote_writer import write_quote
+from specima.store.testing import TestRepository
 
 __all__ = ["Quote", "QuoteLine", "QuoteRepository", "QuotedItem"]
-from specima.store.testing import TestRepository
 
 _SELECT = """
 SELECT q.*, c.code AS client_code, c.name AS client_name
@@ -129,15 +129,18 @@ class QuoteRepository(Repository):
         above one is a promise for that many samples, and this orders one sample;
         the clerk orders the rest against the same quote.
 
-        A quote is spent by being ordered: the tests it placed carry its identifier,
-        and a second order would buy the same promise again at the price agreed for
-        it. The invoice raised from the quote covers the work once, so the second
-        order would be work the account was never billed for.
+        Each sample takes one place per available method-analyte. Repeated
+        lines for the same test are used in position order. Cancelled orders
+        still count, just as they do for a single place.
 
         Expiry is a status a periodic pass writes, so an accepted quote can sit past
         its own window while still reading as accepted. The window is compared here
         against the day the work is ordered, which is the day the price is claimed.
         """
+        with self.database.transaction():
+            return self._place_order(actor=actor, quote_id=quote_id, sample_id=sample_id)
+
+    def _place_order(self, *, actor: str, quote_id: str, sample_id: str) -> list[str]:
         quote = self.get_quote(quote_id)
         if quote.status != "accepted":
             raise RuleViolation(
@@ -164,24 +167,24 @@ class QuoteRepository(Repository):
                 quote_id=quote_id,
                 sample_id=sample_id,
             )
-        already = self.database.query_one(
-            "SELECT id FROM sample_tests WHERE quote_id = ? LIMIT 1", (quote_id,)
-        )
-        if already is not None:
+        available: dict[str, QuoteLine] = {}
+        for line in quote.lines:
+            if line.remaining:
+                available.setdefault(line.method_analyte_id, line)
+        if not available:
+            agreed = sum(line.quantity for line in quote.lines)
+            ordered_count = sum(line.ordered for line in quote.lines)
             raise RuleViolation(
-                "this quote has already been ordered; its promise is spent",
+                f"All tests have already been ordered ({agreed} agreed, {ordered_count} ordered). "
+                + ", ".join(
+                    f"{line.description} {line.ordered}/{line.quantity}" for line in quote.lines
+                ),
                 quote_id=quote_id,
-                test_id=str(already["id"]),
-            )
-        heavy = [line.description for line in quote.lines if line.quantity > 1]
-        if heavy:
-            raise RuleViolation(
-                "this quote covers more than one sample per line; order one sample at a time",
-                quote_id=quote_id,
-                lines=heavy,
+                agreed=agreed,
+                ordered=ordered_count,
             )
         ordered: list[str] = []
-        for line in quote.lines:
+        for line in available.values():
             test = self.tests.order_test(
                 actor=actor,
                 sample_id=sample_id,
@@ -218,9 +221,17 @@ class QuoteRepository(Repository):
     def _from_row(self, row: Any) -> Quote:
         lines = self.database.query_all(
             """
-            SELECT * FROM quote_lines WHERE quote_id = ? ORDER BY position
+            WITH usage AS (
+                SELECT method_analyte_id, count(*) AS used FROM sample_tests
+                WHERE quote_id = ? GROUP BY method_analyte_id
+            )
+            SELECT l.*, min(quantity, max(0, coalesce(used, 0) + quantity -
+                sum(quantity) OVER (PARTITION BY l.method_analyte_id ORDER BY position)
+            )) AS ordered
+            FROM quote_lines l LEFT JOIN usage USING (method_analyte_id)
+            WHERE quote_id = ? ORDER BY position
             """,
-            (row["id"],),
+            (row["id"], row["id"]),
         )
         return Quote(
             id=str(row["id"]),
@@ -240,6 +251,7 @@ class QuoteRepository(Repository):
                     method_analyte_id=str(line["method_analyte_id"]),
                     description=str(line["description"]),
                     quantity=int(line["quantity"]),
+                    ordered=int(line["ordered"]),
                     unit_price_cents=int(line["unit_price_cents"]),
                     amount_cents=int(line["amount_cents"]),
                     price_source=str(line["price_source"]),

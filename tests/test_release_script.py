@@ -121,10 +121,10 @@ def _git_in(repository: Path, *arguments: str) -> str:
         check=True,
         env={
             **os.environ,
-            "GIT_AUTHOR_NAME": "Trial Author",
-            "GIT_AUTHOR_EMAIL": "trial@example.invalid",
-            "GIT_COMMITTER_NAME": "Trial Author",
-            "GIT_COMMITTER_EMAIL": "trial@example.invalid",
+            "GIT_AUTHOR_NAME": "Release Test",
+            "GIT_AUTHOR_EMAIL": "release@example.invalid",
+            "GIT_COMMITTER_NAME": "Release Test",
+            "GIT_COMMITTER_EMAIL": "release@example.invalid",
         },
     )
     return completed.stdout

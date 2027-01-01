@@ -41,6 +41,7 @@ class InvoiceDraft:
     tax_cents: int
     total_cents: int
     lines: tuple[tuple[str, int], ...]
+    descriptions: dict[str, str]
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -55,7 +56,12 @@ class InvoiceDraft:
             "tax_cents": self.tax_cents,
             "total_cents": self.total_cents,
             "lines": [
-                {"sample_test_id": test, "amount_cents": amount} for test, amount in self.lines
+                {
+                    "sample_test_id": test,
+                    "description": self.descriptions[test],
+                    "amount_cents": amount,
+                }
+                for test, amount in self.lines
             ],
         }
 
@@ -82,7 +88,9 @@ def draft_invoice(
     rows = invoices.database.query_all(
         """
         SELECT st.id AS id, st.price_cents AS price_cents, st.rush AS rush,
-               prior.tax_rate_bp AS prior_rate,old.unit_price_cents AS prior_price,
+               s.code AS sample, a.name AS analyte, m.code AS method,
+               coalesce(prior.tax_rate_bp, q.tax_rate_bp) AS prior_rate,
+               old.unit_price_cents AS prior_price,
                coalesce(st.agreed_rush_bp, (SELECT pli.rush_surcharge_bp FROM price_list_items pli
                 JOIN price_lists pl ON pl.id = pli.price_list_id
                 WHERE pl.client_id = s.client_id AND pli.method_analyte_id = st.method_analyte_id
@@ -91,6 +99,10 @@ def draft_invoice(
                 ORDER BY pl.effective_from DESC LIMIT 1), 0) AS rush_bp
         FROM sample_tests st
         JOIN samples s ON s.id = st.sample_id
+        JOIN method_analytes ma ON ma.id=st.method_analyte_id
+        JOIN methods m ON m.id=ma.method_id
+        JOIN analytes a ON a.id=ma.analyte_id
+        LEFT JOIN quotes q ON q.id=st.quote_id
         LEFT JOIN invoice_lines old ON old.id=(
             SELECT l.id FROM invoice_lines l JOIN invoices v ON v.id=l.invoice_id
             WHERE l.sample_test_id=st.id AND v.voided_draft=0
@@ -148,7 +160,7 @@ def draft_invoice(
     }
     if len(rates) > 1:
         raise RuleViolation(
-            "Different tax rates. Use invoice reissue for each voided bill "
+            "Different tax rates. Bill accepted quotes separately or reissue each voided bill "
             "before building the remaining work."
         )
     rate = rates.pop()
@@ -165,6 +177,11 @@ def draft_invoice(
         tax_cents=tax,
         total_cents=net + tax,
         lines=lines,
+        descriptions={
+            str(row["id"]): f"{row['sample']}, {row['analyte']} by {row['method']}"
+            + (" (rush)" if row["rush"] else "")
+            for row in rows
+        },
     )
 
 
@@ -226,7 +243,7 @@ def build_invoice(
                 new_id("inv", clock=invoices.database.clock),
                 invoice_id,
                 position,
-                f"Released test {test_id}",
+                draft.descriptions[test_id],
                 test_id,
                 amount,
                 amount,

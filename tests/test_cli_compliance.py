@@ -245,7 +245,7 @@ def test_a_limit_without_its_bound_is_refused(runner: CliRunner, tmp_path: Path)
         "2026-01-01",
     )
     assert bad.exit_code == 2
-    assert "HB-1000" in bad.stderr
+    assert "SP-1000" in bad.stderr
 
 
 def test_compliance_on_an_unknown_sample_is_a_clean_failure(
@@ -255,7 +255,7 @@ def test_compliance_on_an_unknown_sample_is_a_clean_failure(
     _run(runner, db_path, "db", "init")
     missing = _run(runner, db_path, "site", "compliance", "NOPE")
     assert missing.exit_code == 2
-    assert "HB-1001" in missing.stderr
+    assert "SP-1001" in missing.stderr
 
 
 def test_the_client_report_counts_what_was_assessed(runner: CliRunner, tmp_path: Path) -> None:

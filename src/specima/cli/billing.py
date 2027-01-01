@@ -107,7 +107,9 @@ def invoice_preview(
             ("total cents", draft.total_cents),
         ]
     )
-    detail = "\n".join(f"{test_id}  {amount}" for test_id, amount in draft.lines)
+    detail = "\n".join(
+        f"{draft.descriptions[test_id]}  {amount}" for test_id, amount in draft.lines
+    )
     emit_for(ctx, draft.as_dict(), text=f"{head}\n{detail}")
 
 

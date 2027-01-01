@@ -15,6 +15,7 @@ from datetime import date
 from typing import Any
 
 from specima.clock import parse_date
+from specima.domain.pricing import validate_rush_bp
 from specima.errors import InputError, NotFoundError, RuleViolation, require_found
 from specima.ids import new_id
 from specima.money import apply_basis_points
@@ -83,7 +84,7 @@ class PriceRepository(Repository):
         clean_price = require_int_in_range(
             price_cents, "price in cents", minimum=0, maximum=100_000_000
         )
-        clean_bp = require_int_in_range(rush_surcharge_bp, "rush surcharge", minimum=0, maximum=500)
+        clean_bp = validate_rush_bp(rush_surcharge_bp)
         list_id = self._list_in_force(client_id=client_id, name=clean_name, start=start, end=end)
         self._item_in_force(
             list_id=list_id,

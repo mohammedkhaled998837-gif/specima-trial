@@ -73,7 +73,7 @@ makes a written-off invoice keep appearing in the receivables report.
 
 **Exit codes are a contract.** `0` the question was answered, `1` the answer is
 negative or partial, `2` the input or the environment cannot be used. Errors
-carry stable codes (`HB-1000` and up) that scripts may branch on.
+carry stable codes (`SP-1000` and up) that scripts may branch on.
 
 ## Data flow for one sample
 
@@ -86,11 +86,13 @@ carry stable codes (`HB-1000` and up) that scripts may branch on.
 3. Ordered tests, runs, control results and analytical results attach to the
    sample. A result cannot be released while the run's controls fail, and a
    sample cannot be released before its results are verified.
-4. Released work is billed from the price list in force on the order date.
+4. An order saves the price and rush rate in force on the sample's collection date.
+   Quoted work keeps the offer's price and tax rate. An advance bill covers later
+   orders from that quote, including after the bill is reissued.
 
 ## Deliberate limits
 
-* SQLite, single writer, one depot. A laboratory with several benches writing
+* SQLite, single writer, one site. A laboratory with several benches writing
   at once wants a server database; the repository boundary is where that change
   would land.
 * No user accounts. The actor is attribution, as `SECURITY.md` says.

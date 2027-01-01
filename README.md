@@ -215,11 +215,11 @@ dated totals exclude the affected document.
 | 1 | Negative answer, or a partial answer reported as partial |
 | 2 | Unusable input or environment |
 
-Errors carry stable codes (`HB-1000` and up) in text and, with `--json`, in a
+Errors carry stable codes (`SP-1000` and up) in text and, with `--json`, in a
 structured object:
 
 ```json
-{"error": {"code": "HB-1001", "message": "no such sample", "context": {"code": "NW-9"}}}
+{"error": {"code": "SP-1001", "message": "no such sample", "context": {"code": "NW-9"}}}
 ```
 
 ## Error tracking
@@ -285,8 +285,8 @@ the local error log: a failure that cannot be recorded is worse than useless.
 
 | What you see | What it means | What to do |
 | --- | --- | --- |
-| `HB-1000: database is not initialised` | The file exists but has no schema. | `specima db init` |
-| `HB-1001: no such sample` | The code is not in this database, or it belongs to another client. | `specima sample list --client CODE` |
+| `SP-1000: database is not initialised` | The file exists but has no schema. | `specima db init` |
+| `SP-1001: no such sample` | The code is not in this database, or it belongs to another client. | `specima sample list --client CODE` |
 | Exit `1` with a message, not a traceback | A domain rule said no. The message names the rule and the numbers behind it. | Read it: it is the answer, not a failure. |
 | Exit `2` | The input or the environment cannot be used. | Fix the input; `specima doctor` checks the environment. |
 

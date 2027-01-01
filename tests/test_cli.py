@@ -86,21 +86,21 @@ def test_a_duplicate_client_code_is_refused(runner: CliRunner, db_path: Path) ->
     run(runner, db_path, "client", "add", "--code", "NW-1", "--name", "Northline")
     again = run(runner, db_path, "client", "add", "--code", "NW-1", "--name", "Northline again")
     assert again.exit_code == 2
-    assert "HB-1002" in again.stderr
+    assert "SP-1002" in again.stderr
 
 
 def test_an_unknown_client_code_is_a_not_found(runner: CliRunner, db_path: Path) -> None:
     run(runner, db_path, "db", "init")
     missing = run(runner, db_path, "client", "show", "NOPE")
     assert missing.exit_code == 2
-    assert "HB-1001" in missing.stderr
+    assert "SP-1001" in missing.stderr
 
 
 def test_a_bad_client_code_is_refused(runner: CliRunner, db_path: Path) -> None:
     run(runner, db_path, "db", "init")
     bad = run(runner, db_path, "client", "add", "--code", "northline water", "--name", "N")
     assert bad.exit_code == 2
-    assert "HB-1000" in bad.stderr
+    assert "SP-1000" in bad.stderr
 
 
 def test_sample_register_and_receive_flow(runner: CliRunner, db_path: Path) -> None:
@@ -223,7 +223,7 @@ def test_a_sample_cannot_be_received_twice(runner: CliRunner, db_path: Path) -> 
     assert run(runner, db_path, *args).exit_code == 0
     again = run(runner, db_path, *args)
     assert again.exit_code == 2
-    assert "HB-1004" in again.stderr
+    assert "SP-1004" in again.stderr
 
 
 def test_sample_list_and_db_status(runner: CliRunner, db_path: Path) -> None:
@@ -287,7 +287,7 @@ def test_json_errors_are_structured(runner: CliRunner, db_path: Path) -> None:
     missing = run(runner, db_path, "--json", "sample", "show", "NOPE")
     assert missing.exit_code == 2
     payload = json.loads(missing.stdout)
-    assert payload["error"]["code"] == "HB-1001"
+    assert payload["error"]["code"] == "SP-1001"
 
 
 def test_a_released_sample_can_be_archived_and_disposed(runner: CliRunner, db_path: Path) -> None:
@@ -355,7 +355,7 @@ def test_archiving_a_sample_that_was_never_released_is_refused(
     )
     refused = run(runner, db_path, "sample", "archive", "NW-0010")
     assert refused.exit_code == 2
-    assert "HB-1004" in refused.stderr
+    assert "SP-1004" in refused.stderr
 
 
 def test_a_backup_is_a_usable_copy_and_verify_passes(runner: CliRunner, db_path: Path) -> None:
@@ -418,7 +418,7 @@ def test_a_manifest_without_required_columns_is_refused(runner: CliRunner, db_pa
     manifest.write_text("code,matrix\nNW-1,soil\n", encoding="utf-8")
     refused = run(runner, db_path, "sample", "import", "--file", str(manifest))
     assert refused.exit_code == 2
-    assert "HB-1000" in refused.stderr
+    assert "SP-1000" in refused.stderr
 
 
 def test_doctor_reports_a_healthy_installation(runner: CliRunner, db_path: Path) -> None:
@@ -582,7 +582,7 @@ def test_importing_a_file_that_is_not_text_is_refused(runner: CliRunner, db_path
     refused = run(runner, db_path, "--json", "sample", "import", "--file", str(binary))
     assert refused.exit_code == 2, refused.output
     payload = json.loads(refused.stdout)
-    assert payload["error"]["code"] == "HB-1000"
+    assert payload["error"]["code"] == "SP-1000"
     assert "UTF-8" in payload["error"]["message"]
 
 
@@ -614,7 +614,7 @@ def test_listing_samples_for_a_client_narrows_the_list(runner: CliRunner, db_pat
     assert [row["code"] for row in json.loads(listed.stdout)] == ["NW-0001"]
     unknown = run(runner, db_path, "--json", "sample", "list", "--client", "NOPE")
     assert unknown.exit_code == 2
-    assert json.loads(unknown.stdout)["error"]["code"] == "HB-1001"
+    assert json.loads(unknown.stdout)["error"]["code"] == "SP-1001"
 
 
 def test_listing_samples_for_a_matrix_narrows_the_list(runner: CliRunner, db_path: Path) -> None:

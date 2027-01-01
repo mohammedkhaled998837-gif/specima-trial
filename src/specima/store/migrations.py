@@ -1,7 +1,7 @@
 """Schema migrations: append-only, contiguous, applied one at a time.
 
 A migration file is named ``NNNN_name.sql`` and is never edited once released:
-a released file has been applied on somebody's depot database, so changing it
+a released file has been applied on somebody's database, so changing it
 would leave two databases with the same version number and different tables.
 Corrections arrive as the next numbered file.
 

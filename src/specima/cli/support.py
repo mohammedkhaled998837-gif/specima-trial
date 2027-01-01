@@ -10,11 +10,11 @@ import click
 
 from specima.cli.render import emit, emit_for, pair_lines, table
 from specima.clock import SystemClock
-from specima.errors import ConfigError, HireboundError, InputError, require_found
+from specima.errors import ConfigError, InputError, NotFoundError, SpecimaError, require_found
 from specima.logging import get_logger, log_command
 from specima.store.db import Database
 from specima.store.files import as_csv
-from specima.store.migrations import applied_versions
+from specima.store.migrations import applied_versions, pending_migrations
 from specima.telemetry import report_exception
 
 F = TypeVar("F", bound=Callable[..., Any])
@@ -46,7 +46,7 @@ def handle_errors(function: F) -> F:
         name = function.__name__ if command is None else _command_name(command)
         try:
             result = function(*args, **kwargs)
-        except HireboundError as error:
+        except SpecimaError as error:
             log_command(get_logger("specima.cli"), command=name, outcome="error", code=error.code)
             if _json_requested(kwargs):
                 emit(error.to_dict(), as_json=True)
@@ -96,6 +96,18 @@ def require_schema(database: Database) -> None:
         )
 
 
+def require_current_schema(database: Database) -> None:
+    """Refuse a file from an earlier release before a missing table or an old check does."""
+    pending = pending_migrations(database)
+    if pending:
+        raise ConfigError(
+            "this database was made by an earlier version. Copy it with specima db backup, "
+            "then run specima db init. Your records are kept",
+            path=str(database.path),
+            pending=len(pending),
+        )
+
+
 @contextmanager
 def database_scope(ctx: click.Context) -> Iterator[Database]:
     """Open the database, require the schema, and always close it."""
@@ -103,6 +115,8 @@ def database_scope(ctx: click.Context) -> Iterator[Database]:
     try:
         require_schema(database)
         group = ctx.parent.info_name if ctx.parent else None
+        if group != "db":
+            require_current_schema(database)
         if group in ("invoice", "payment", "report") and database.scalar(
             "SELECT 1 FROM sqlite_master WHERE name='money_movements'"
         ):
@@ -184,6 +198,25 @@ def import_from_file(
     emit_import_summary(ctx, summary)
 
 
+_ID_PREFIXES = {"invoice": "inv_", "payment": "pay_", "quote": "qte_"}
+_DOCUMENT_LOOKUPS = {
+    "invoice": "SELECT id FROM invoices WHERE id=? OR number=? ORDER BY id=? DESC LIMIT 1",
+    "payment": "SELECT id FROM payments WHERE id=? OR reference=? ORDER BY id=? DESC LIMIT 1",
+    "quote": "SELECT id FROM quotes WHERE id=? OR number=? ORDER BY id=? DESC LIMIT 1",
+}
+
+
+def document_id(database: Database, kind: str, value: str) -> str:
+    """Prefer an exact internal ID if it also occurs as a payment reference."""
+    found = database.scalar(_DOCUMENT_LOOKUPS[kind], (value, value, value))
+    if found is not None:
+        return str(found)
+    # Internal IDs still go through each service's validation in its usual order.
+    if value.startswith(_ID_PREFIXES[kind]):
+        return value
+    raise NotFoundError(f"no such {kind}: {value}", reference=value)
+
+
 def with_database(write: bool = True) -> Callable[[F], F]:
     """Open the database for one command and hand it to the body.
 
@@ -198,20 +231,10 @@ def with_database(write: bool = True) -> Callable[[F], F]:
         @functools.wraps(function)
         def wrapper(ctx: click.Context, *args: Any, **kwargs: Any) -> Any:
             with database_scope(ctx) as database:
-                for key, query in (
-                    (
-                        "invoice_id",
-                        "SELECT id FROM invoices WHERE number = ? AND NOT EXISTS"
-                        " (SELECT 1 FROM invoices WHERE id = ?)",
-                    ),
-                    (
-                        "payment_id",
-                        "SELECT id FROM payments WHERE reference = ? AND NOT EXISTS"
-                        " (SELECT 1 FROM payments WHERE id = ?)",
-                    ),
-                ):
+                for kind in _DOCUMENT_LOOKUPS:
+                    key = kind + "_id"
                     if value := kwargs.get(key):
-                        kwargs[key] = database.scalar(query, (value, value)) or value
+                        kwargs[key] = document_id(database, kind, value)
                 if write:
                     with database.transaction():
                         return function(ctx, database, *args, **kwargs)

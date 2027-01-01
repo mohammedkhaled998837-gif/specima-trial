@@ -109,7 +109,8 @@ Exit: `0` when every check passed; `1` when a check found something.
 ### `db init`
 
 Creates the database file (mode `0600`), applies every pending migration and
-reports which files ran. Running it twice is a no-op.
+reports which files ran. Running it twice is a no-op. After an upgrade of Specima,
+every other command outside `db` refuses the older file until this has run.
 
 Exit: `0` applied or nothing to do; `2` the directory is missing or a migration
 does not apply.
@@ -155,7 +156,7 @@ Creates a client. The code is upper-cased and must be 2 to 16 characters of
 letters, digits or dashes. The tax rate is basis points (500 = 5.00%); payment
 terms are days (0 to 365).
 
-Exit: `0` created; `2` duplicate code (`HB-1002`) or invalid field (`HB-1000`).
+Exit: `0` created; `2` duplicate code (`SP-1002`) or invalid field (`SP-1000`).
 
 ### `client status CODE --set active|on_hold|closed`
 
@@ -172,7 +173,7 @@ Lists clients ordered by code. Exit: `0`.
 
 ### `client show CODE`
 
-Shows one client by code. Exit: `0`; `2` unknown code (`HB-1001`).
+Shows one client by code. Exit: `0`; `2` unknown code (`SP-1001`).
 
 ## `specima catalog`
 
@@ -187,8 +188,8 @@ Shows one client by code. Exit: `0`; `2` unknown code (`HB-1001`).
 | `catalog limits-set --material CODE --method-analyte ID --mean --sd --from DATE` | Set control limits for a material and analyte. |
 | `catalog show` | Count what the catalog holds. |
 
-Exit: `0`; `2` for a duplicate code (`HB-1002`), an unknown unit, a reporting
-limit below the detection limit, or a non-positive SD (`HB-1000`).
+Exit: `0`; `2` for a duplicate code (`SP-1002`), an unknown unit, a reporting
+limit below the detection limit, or a non-positive SD (`SP-1000`).
 
 ## `specima site`
 
@@ -207,7 +208,7 @@ reported `indeterminate`, never guessed.
 
 | Command | What it does |
 | --- | --- |
-| `test order SAMPLE_CODE --method-analyte ID [--rush] [--aliquot LABEL]` | Order an analyte on a sample; the due date comes from the method's hold time. |
+| `test order SAMPLE_CODE --method-analyte ID [--rush] [--aliquot LABEL]` | Order an analyte on a sample. The method's hold time sets the due date. Rush uses the client's rate in basis points (5000 is 50%). |
 | `test list [SAMPLE_CODE] [--status STATE] [--due-before DAY]` | List ordered tests, narrowed by sample, state and day; `--due-before` includes work due during that day, so a bench can ask what it owes by Friday. |
 | `test show TEST_ID` | Show an ordered test, and why it was cancelled or sent back. |
 | `run create --method ID --analyst NAME [--instrument ID]` | Create a planned run. |
@@ -221,7 +222,7 @@ reported `indeterminate`, never guessed.
 | `test extend-request TEST_ID --hours N --reason TEXT` | Ask for more time on an ordered test; one open request at a time. |
 | `test extend-decide EXTENSION_ID --approve/--refuse [--note TEXT]` | Decide a request; only a grant moves the test's due date. |
 | `test extensions TEST_ID` | The extension requests on one test, oldest first. |
-| `run complete RUN_ID` | Complete the run; refused with `HB-1100` when a control failed. |
+| `run complete RUN_ID` | Complete the run; refused with `SP-1100` when a control failed. |
 | `result enter TEST_ID --value V [--qualifier Q] [--comment TEXT]` | Enter a value (draft). |
 | `result verify RESULT_ID` | Verify a draft or an amended result. |
 | `result release RESULT_ID` | Release a verified result whose run is complete. |
@@ -245,11 +246,15 @@ Exit: `0`; `1` when no test carries that identifier.
 A negotiated price is what one client pays for one test inside a window. Ordering
 a test resolves it: the price in force on the day the sample was collected wins,
 and the catalog price answers when the client has no agreement covering that day.
-The price frozen on the ordered test is what the invoice bills.
+The price and rush rate in force on the collection date are saved when the test is ordered.
+Use `price set --rush-bp` with 0 to 10000 whole basis points. For example, 5000 is 50%.
+On a 25.00 test that adds 12.50 before tax. `price copy` preserves the rush rate even
+when the base price changes. With no rate, `test order --rush` still places the order
+and prints a warning. JSON carries the same message in `warning`.
 
 | Command | What it does |
 | --- | --- |
-| `price set --client CODE --name NAME --from DATE [--to DATE] --method M --analyte A --amount A [--rush-bp N]` | Put one negotiated price in force. Setting the same client, list and start date again updates that list instead of creating a second one. |
+| `price set --client CODE --name NAME --from DATE [--to DATE] --method M --analyte A --amount A [--rush-bp N]` | Put one negotiated price in force. Rush is in basis points (5000 is 50%). Setting the same client, list and start date again updates that list instead of creating a second one. |
 | `price copy --from-client CODE --to-client CODE --name NAME --from DAY [--to DAY] [--uplift-bp BP]` | Copy one client's agreed prices onto another account, with an optional uplift in basis points. |
 | `price list --client CODE` | Every negotiated price this client has, with the window it applies in and its rush surcharge. |
 
@@ -263,9 +268,9 @@ test - and the client's tax rate is applied once to the net.
 | Command | What it does |
 | --- | --- |
 | `quote create --client CODE --issue-date DATE --valid-until DATE --item METHOD/ANALYTE[:QTY]` | Price a basket of tests and record it as a draft quote. Repeat `--item` for more lines; the quantity defaults to 1. |
-| `quote show QUOTE_ID` | The quote's head, every line with its quantity and unit price, and the total. |
+| `quote show QUOTE_ID` | The quote's head, every line with its agreed, ordered and remaining quantities and unit price, and the total. |
 | `quote list [--client CODE]` | Quotes, newest first, with their status and total. |
-| `quote order QUOTE_ID --sample SAMPLE_CODE` | Order the quoted tests on one sample at the prices the quote promised. The quote must be accepted and the sample must belong to the same client; each ordered test records the quote it came from. |
+| `quote order QUOTE_ID --sample SAMPLE_CODE` | Order one of each remaining test on a new sample at the quoted prices. The quote must be accepted and the sample must belong to the same client; each ordered test records the quote it came from. |
 | `quote send QUOTE_ID` | Mark a draft as sent; the offer now stands until `valid_until`. |
 | `quote accept QUOTE_ID` | Record the client's acceptance. |
 | `quote decline QUOTE_ID [--reason TEXT]` | Record a refusal, with the reason kept in the audit trail. |
@@ -273,7 +278,15 @@ test - and the client's tax rate is applied once to the net.
 
 A quote moves `draft` -> `sent` -> `accepted` / `declined` / `expired`, and each
 move is refused from any other state. `accepted` quotes are never expired: the
-sweep only closes what is still open.
+sweep only closes what is still open. Orders still have to fall within the offer window.
+
+Use the quote number or ID. Each `quote order` takes one of every test still available
+on a different sample for that client. With two arsenic tests and one lead test, the first
+sample gets both and the second gets arsenic alone. Repeated lines for the same test
+are used in line order. Cancelling a test keeps its place used. `quote show` lists
+`ordered` and `remaining` per line. An advance invoice covers all those orders.
+Otherwise, released tests are billed once using the quote's prices and tax rate.
+Bill quotes with different rates separately using `quote invoice` before period billing.
 
 ### `client timeline CODE [--out PATH]`
 
@@ -294,8 +307,9 @@ Exit: `0`; `2` for an unknown account code.
 A quote is a priced offer: it carries the lines, the price list each line was answered from, the
 client's tax rate and a validity window. `quote show` prints the offer as it stands; this puts the
 arithmetic and the outcome in one place - the header with the validity window, each line with its
-method, analyte, quantity and where its price came from, and the invoices whose lines name a test on a
-method-analyte the quote priced.
+method, analyte, quantity and where its price came from, and the invoices linked to the
+quote or its orders. Advance bills and reissues are included. For older records without
+links, the same client's unlinked tests on the quoted method and analyte are possible matches.
 
 A quote with no invoice against it yet is the ordinary case and reads as `no invoice yet`. `--json`
 returns the same figures with both lists inside one object.
@@ -392,7 +406,7 @@ Exit: `0`; `2` for an unknown invoice number.
 
 A run cannot be created on an instrument that is retired, has no calibration on
 record, or whose calibration fell due before the run was planned: the command
-exits `1` with the instrument code and the date that lapsed (`HB-1100`).
+exits `1` with the instrument code and the date that lapsed (`SP-1100`).
 
 ## `specima report`
 
@@ -500,7 +514,7 @@ exits `1` with the instrument code and the date that lapsed (`HB-1100`).
 | `report revenue --from INSTANT --to INSTANT [--out PATH]` | Per client: invoices issued in the window, net, tax, total, paid and outstanding, in cents. |
 | `report revenue-month --from DAY --to DAY [--out PATH]` | Invoiced, credited and still owed, month by month. |
 | `report revenue-quarter --from DAY --to DAY [--out PATH]` | The same figures folded into quarters. |
-| `report revenue-kind --from INSTANT --to INSTANT [--out PATH]` | What each kind of line came to: the tests, the rush, the surcharge, the credit. |
+| `report revenue-kind --from INSTANT --to INSTANT [--out PATH]` | Totals by stored line kind, including rush premiums within test lines. |
 | `report bench-value --from INSTANT --to INSTANT [--out PATH]` | What an hour of each method's bench time earns. |
 | `report revenue-method --from INSTANT --to INSTANT [--top N] [--out PATH]` | What each method was billed in a window, largest first, with its share of the whole. |
 | `report hold-trend --at DAY [--days N] [--client CODE] [--out PATH]` | What the hold queue was worth in each of the last months. |
@@ -594,7 +608,7 @@ Rejection reasons: `unsealed`, `temperature_out_of_range`, `hold_time_exceeded`,
 `insufficient_volume`, `temperature_not_recorded`, `wrong_container`.
 
 Exit: `0` when the decision was recorded (the JSON `accepted` field carries the
-answer); `2` when the sample is not in `registered` (`HB-1004`).
+answer); `2` when the sample is not in `registered` (`SP-1004`).
 
 ### `sample certificate CODE`
 
@@ -612,7 +626,7 @@ archived or disposed sample keeps the site it was reported under, and a site tha
 belongs to another client is refused.
 
 Exit: `0` when the site is attached; `1` when the sample's state or the site's
-client refuses it (`HB-1100`); `2` for an unknown sample or site.
+client refuses it (`SP-1100`); `2` for an unknown sample or site.
 
 ### `sample split CODE --parts N [--volume-ml V]`
 
@@ -621,7 +635,7 @@ volume each. A rejected or disposed sample cannot be split, and a sample cannot
 carry two aliquots with the same label. The split is audited.
 
 Exit: `0` when the parts are created; `1` when the sample's state or its
-existing labels refuse the split (`HB-1100`); `2` for an unknown sample or a
+existing labels refuse the split (`SP-1100`); `2` for an unknown sample or a
 count outside 1-20.
 
 ### `sample aliquots CODE`
@@ -1135,13 +1149,12 @@ Exit: `0`; `2` when a day is not a date, the window runs backwards, or the clien
 
 ### `report rush-revenue --from DAY --to DAY [--client CODE] [--out PATH]`
 
-Rush work is the premium the laboratory charges for turning a test around faster than the method
-needs, and it is billed as its own invoice line so the client can see what they paid for. This reads
-the premium in the money rather than in the count: the ordinary billing, the rush premium and the
-premium's share of each account's month, the largest premium first.
-
-The amounts come from the invoice lines rather than the price list, so a discount applied at billing
-time is reflected in what the client actually paid.
+The test line includes the rush premium. For each rushed test, subtract its agreed
+base price from the net charge. A 37.50 line for a 25.00 test contributes 12.50.
+The account, pace and method reports use the same amounts. Issues, voids, quantity
+corrections and line credits count on their own dates. A partial line credit reverses
+the corresponding share of the premium, rounded half up on cumulative credits.
+A credit against the whole bill cannot be assigned to a test.
 
 Exit: `0`; `2` when a day is not a date, the window runs backwards, or the client code is unknown.
 
@@ -1153,10 +1166,8 @@ says which methods the premium comes from, and that is what the rota turns on: a
 are rushed more often than the rest is a method whose turnaround is too long for its clients.
 
 Each row is a method with the tests ordered in the window, how many were rushed, the rush share in
-basis points, and the premium actually billed: for every rushed test that reached an invoice that
-was not voided, the line's amount less the test's own price. The premium is read off the invoice
-rather than recomputed from the catalog rate, because the rate is a setting and the invoice is what
-the client was charged. The method that earned most from rush comes first.
+basis points, and the premium billed in the window. Test counts use the order date.
+The money follows the same posting dates as `rush-revenue`.
 
 Exit: `0`; `2` when a day is not a date or the window runs backwards.
 
@@ -1292,9 +1303,8 @@ lists; this reads what was actually charged. Each row is a method and a quarter 
 and the average price of one of them, which is the figure a commercial review compares from quarter to
 quarter.
 
-A credit line is not a charge and is left out, and a rush premium is its own line and is left out too,
-so the figure is the plain price of one test on that method. A voided invoice is not a price and is not
-read.
+The figure includes rush amounts inside test lines. Separate charges and credit notes
+are excluded.
 
 Exit: `0`; `2` when a day is not a date or the window runs backwards.
 
@@ -1307,8 +1317,7 @@ same method can carry both.
 
 Each row is an analyte on a method, with the tests ordered in the window, the samples behind them,
 what those tests were billed at, and the analyte's share of the window's test billing in basis
-points. Billing counts the test lines of invoices that were not voided, so a credit note or a rush
-premium is not part of it. The analyte that earned most comes first.
+points. Test lines include any rush premium. A void reverses the amount on the void date. The analyte that earned most comes first.
 
 Exit: `0`; `2` when a day is not a date or the window runs backwards.
 
@@ -1367,8 +1376,8 @@ the rota and the reagent order before either is written.
 
 Each row is a matrix over the samples received in the window: how many arrived, how many tests they
 carried, the tests per sample, what those tests were billed at, and the share of the window's billing
-in basis points. Billing counts the test lines of invoices that were not voided, so a credit or a rush
-premium is not part of it. The matrix that earned most comes first.
+in basis points. Test lines include any rush premium. A void reverses the amount on the void date.
+The matrix that earned most comes first.
 
 Exit: `0`; `2` when a day is not a date or the window runs backwards.
 
@@ -2911,7 +2920,7 @@ missing or lacks a required column.
 Record that a person checked the values on a resulted sample. Refused while a test on
 the sample is still open, and while the sample is not `resulted`: a sample is resulted
 when every test on it has a value, which the tool sets itself as the work finishes.
-Exit: `0`; `1` when a test is open or the state refuses (`HB-1100`).
+Exit: `0`; `1` when a test is open or the state refuses (`SP-1100`).
 
 ### `sample release CODE --by NAME`
 
@@ -2923,12 +2932,12 @@ Exit: `0`; `1` when something on the sample is unfinished.
 ### `sample archive CODE`
 
 Archive a released sample. Exit: `0`; `2` when the sample is not in a state the
-machine allows (`HB-1004`).
+machine allows (`SP-1004`).
 
 ### `sample dispose CODE`
 
 Record that a retained sample was disposed of; this also writes a custody event.
-Exit: `0`; `2` when the sample is not in a state the machine allows (`HB-1004`).
+Exit: `0`; `2` when the sample is not in a state the machine allows (`SP-1004`).
 
 ### `sample list [--status STATUS] [--client CODE] [--matrix MATRIX]`
 

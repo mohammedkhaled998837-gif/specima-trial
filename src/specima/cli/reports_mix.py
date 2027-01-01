@@ -36,7 +36,7 @@ report_revenue_by_kind = window_report(
         without_client(revenue_by_kind),
         KIND_COLUMNS,
         "nothing was billed in this window",
-        "What each kind of line came to: the tests, the rush, the surcharge, the credit.",
+        "Totals by stored line kind, including rush premiums within test lines.",
         "Write the kinds here as a delimited file.",
         footer=largest_share_footer("rows"),
     ),

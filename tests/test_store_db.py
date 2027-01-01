@@ -34,7 +34,7 @@ def inner_fails(database: Database) -> None:
 
 @pytest.fixture
 def db_path(tmp_path: Path) -> Path:
-    return tmp_path / "depot.db"
+    return tmp_path / "laboratory.db"
 
 
 @pytest.fixture
@@ -55,7 +55,7 @@ def test_open_creates_a_private_file_with_wal_and_foreign_keys(db_path: Path) ->
 
 def test_open_refuses_a_missing_directory(tmp_path: Path) -> None:
     with pytest.raises(StorageError):
-        Database(tmp_path / "missing" / "depot.db", CLOCK).open()
+        Database(tmp_path / "missing" / "laboratory.db", CLOCK).open()
 
 
 def test_using_a_closed_database_is_a_storage_error(db_path: Path) -> None:

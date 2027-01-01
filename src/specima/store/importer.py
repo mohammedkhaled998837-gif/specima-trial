@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from specima.errors import HireboundError, InputError
+from specima.errors import InputError, SpecimaError
 from specima.store.base import Database
 from specima.store.clients import ClientRepository
 from specima.store.samples import MATRICES, SampleRepository
@@ -84,7 +84,7 @@ def run_rows(
             with database.transaction():
                 imported = handle(row)
             summary.imported.append(imported)
-        except HireboundError as error:  # one unusable row must not stop the rest
+        except SpecimaError as error:  # one unusable row must not stop the rest
             summary.failed.append({"line": line_number, "code": label(row), "reason": str(error)})
     return summary
 

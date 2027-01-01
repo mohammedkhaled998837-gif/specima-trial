@@ -302,7 +302,7 @@ def test_the_days_work_can_be_asked_for_one_client(runner: CliRunner, tmp_path: 
         "NOPE",
     )
     assert unknown.exit_code == 2
-    assert json.loads(unknown.stdout)["error"]["code"] == "HB-1001"
+    assert json.loads(unknown.stdout)["error"]["code"] == "SP-1001"
 
 
 def test_lateness_can_be_asked_for_one_client_through_the_cli(
@@ -340,7 +340,7 @@ def test_lateness_can_be_asked_for_one_client_through_the_cli(
         "NOPE",
     )
     assert unknown.exit_code == 2
-    assert json.loads(unknown.stdout)["error"]["code"] == "HB-1001"
+    assert json.loads(unknown.stdout)["error"]["code"] == "SP-1001"
 
 
 def test_the_workload_report_can_be_narrowed_to_one_client(

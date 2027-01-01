@@ -2,7 +2,7 @@
 
 Every command does the same three things: parse, call one repository or domain
 function inside a transaction, format. Failures leave through one handler that
-maps a :class:`~specima.errors.HireboundError` to its documented exit status, so
+maps a :class:`~specima.errors.SpecimaError` to its documented exit status, so
 a script can tell "the answer is no" (exit 1) from "your input is unusable"
 (exit 2).
 """
@@ -266,7 +266,7 @@ from specima.cli.sample_lifecycle import sample_archive, sample_dispose
 from specima.cli.sample_parts import sample_aliquots, sample_split
 from specima.cli.samples import sample
 from specima.clock import SystemClock
-from specima.errors import HireboundError, exit_status_for
+from specima.errors import SpecimaError, exit_status_for
 from specima.logging import configure_logging
 from specima.store.db import Database
 from specima.telemetry import init_error_tracking
@@ -322,7 +322,7 @@ def run_cli() -> int:
         main(standalone_mode=False)
     except SystemExit as exit_signal:
         return int(exit_signal.code or 0)
-    except HireboundError as error:
+    except SpecimaError as error:
         click.echo(str(error), err=True)
         return exit_status_for(error)
     return 0

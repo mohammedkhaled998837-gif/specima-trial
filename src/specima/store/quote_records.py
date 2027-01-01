@@ -29,6 +29,14 @@ class QuoteLine(Record):
     unit_price_cents: int
     amount_cents: int
     price_source: str
+    ordered: int = 0
+
+    @property
+    def remaining(self) -> int:
+        return self.quantity - self.ordered
+
+    def as_dict(self) -> dict[str, Any]:
+        return {**Record.as_dict(self), "remaining": self.remaining}
 
 
 @record

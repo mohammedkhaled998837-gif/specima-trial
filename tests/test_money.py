@@ -50,7 +50,7 @@ def test_parse_cents_refuses_anything_else(text: str) -> None:
 def test_parse_cents_refuses_fractional_cents_with_a_specific_code() -> None:
     with pytest.raises(MoneyError) as caught:
         parse_cents("10.005")
-    assert caught.value.code == "HB-1005"
+    assert caught.value.code == "SP-1005"
     assert caught.value.context == {"value": "10.005"}
 
 

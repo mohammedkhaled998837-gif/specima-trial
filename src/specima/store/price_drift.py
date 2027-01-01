@@ -5,9 +5,7 @@ was billed at is a fact of the invoice rather than of the price list. Read quart
 answers the question a commercial review asks: are we billing the same for the same work as a year
 ago, and which method is quietly getting cheaper.
 
-This divides what the test lines of each quarter came to by the tests they covered, per method. A
-credit line is not a charge and is left out; a rush premium is a different line and is left out too,
-so the figure is the plain price of one test on that method.
+This divides each method's test charges, including rush premiums, by its billed tests.
 """
 
 from typing import Any

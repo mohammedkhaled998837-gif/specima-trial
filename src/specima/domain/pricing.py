@@ -3,7 +3,7 @@
 Three prices can exist for the same analyte: the catalog price on the method, a
 negotiated price on the client's price list, and the rush surcharge that applies
 when the client wants the result inside the standard turnaround. Resolution is
-by date: the price list that was in force when the test was ordered wins, and
+by date. The price list in force on the supplied date wins, and
 the catalog price is the fallback when the client has no list.
 
 Money is integer cents throughout and the surcharge is rounded once, at the end,
@@ -16,6 +16,15 @@ from decimal import Decimal
 from specima.errors import InputError, RuleViolation
 from specima.money import apply_rate
 from specima.records import record
+
+MAX_RUSH_BP = 10_000
+RUSH_HELP = f"Rush surcharge must be 0 to {MAX_RUSH_BP} whole basis points (5000 is 50%)."
+
+
+def validate_rush_bp(bp: int) -> int:
+    if isinstance(bp, bool) or not isinstance(bp, int) or not 0 <= bp <= MAX_RUSH_BP:
+        raise InputError(RUSH_HELP, bp=repr(bp))
+    return bp
 
 
 @record
@@ -33,10 +42,7 @@ class PriceEntry:
             raise InputError("price must be whole cents", price=repr(self.price_cents))
         if self.price_cents < 0:
             raise InputError("price must not be negative", price=self.price_cents)
-        if isinstance(self.rush_surcharge_bp, bool) or not isinstance(self.rush_surcharge_bp, int):
-            raise InputError("surcharge must be whole basis points")
-        if not 0 <= self.rush_surcharge_bp <= 500:
-            raise InputError("surcharge is outside the supported range", bp=self.rush_surcharge_bp)
+        validate_rush_bp(self.rush_surcharge_bp)
         if (
             self.effective_from is not None
             and self.effective_to is not None

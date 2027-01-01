@@ -7,8 +7,9 @@ same method can carry both.
 
 Each row is an analyte over the tests ordered in the window, with the method it was ordered on, the
 tests, the samples behind them, what those tests were billed at, and the analyte's share of the
-window's test billing in basis points. Billing counts the test lines of invoices that were not
-voided, so a credit or a rush premium is not part of it. The analyte that earned most comes first.
+window's test billing in basis points. Test lines include rush premiums.
+Voids reverse the charges on the void date.
+The analyte that earned most comes first.
 """
 
 from typing import Any

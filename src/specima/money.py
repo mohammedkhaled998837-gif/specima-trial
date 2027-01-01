@@ -1,9 +1,9 @@
 """Exact money arithmetic.
 
-Every amount in Hirebound is an integer number of US cents. Amounts arrive as
+Every amount in Specima is an integer number of US cents. Amounts arrive as
 text from the CLI and from imports, are parsed once at the boundary, and are
 never represented as floats. A value with more precision than a cent (``"10.005"``)
-is refused rather than rounded: a hire business that silently rounds money is
+is refused rather than rounded: a laboratory that silently rounds money is
 losing somebody's money.
 
 One helper exists because splitting money is where cents go missing: :func:`allocate`

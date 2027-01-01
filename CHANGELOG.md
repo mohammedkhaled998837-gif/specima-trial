@@ -18,6 +18,16 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- Rush prices accept up to 10000 basis points (5000 is 50%). Migration 0024 keeps
+  existing agreements. A rush order warns when no surcharge applies.
+- Rush revenue, pace and method use the premium inside each billed test.
+- New invoice lines name the sample and test and flag rush work. Reissues keep the original text.
+- An accepted quote covers successive samples up to each line's quantity at the agreed
+  price and tax rate. `quote show` reports the places left. `quote explain` keeps invoices
+  on the right account and includes advance bills.
+- A database from an earlier version names `specima db init` instead of a raw database error.
+- Duplicate payment references identify the payment. Missing document numbers name
+  the document the clerk was looking for.
 - Unapplying a receipt preserves the other payments on the bill. A refunded balance
   cannot be spent again. Invoice numbers and payment references work alongside IDs.
 - Month-end billing includes released work on held and closed accounts and recognises
@@ -29,6 +39,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- Scripts reading the old error codes must switch to the SP- prefix. The numbers are unchanged.
 - A late fee carries no tax.
 - A reissued invoice keeps the tax rate and the length of terms of the original.
 - `invoice list` leaves out drafts and voided invoices unless `--status` asks for them.
@@ -1319,7 +1330,7 @@ Nothing yet.
   a database, an image, a spreadsheet handed over by mistake - and the crash handler
   reported it as an internal failure. The every-command guard found it: it passes one
   path to every command, so the backup written by `db backup` was then handed to
-  `sample import`. The read now refuses with a reason (`HB-1000`, "the file is not
+  `sample import`. The read now refuses with a reason (`SP-1000`, "the file is not
   UTF-8 text") and the exit code says the input was wrong.
 - `db backup --to` was declared as a plain string, so click never treated it as a
   path. That is how a file named `1` appeared in the repository root: the guard passed

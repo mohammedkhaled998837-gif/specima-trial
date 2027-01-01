@@ -1,10 +1,10 @@
 """The database handle.
 
-One process, one connection, one writer. Hirebound runs at a depot counter where
+One process, one connection, one writer. Specima runs at a laboratory where
 writes are short and rare, so the whole tool uses SQLite in WAL mode with
 ``BEGIN IMMEDIATE`` for every write: the lock is taken before the first read of
 the transaction, which is what makes a check-then-write rule safe when a second
-counter clerk is working at the same time.
+person is working at the same time.
 
 Nested writes join the outer transaction through savepoints. A repository never
 opens its own connection and never commits on its own: the CLI command owns the
@@ -29,7 +29,7 @@ BUSY_TIMEOUT_MS = 5000
 
 @dataclass(slots=True)
 class Database:
-    """An open SQLite database with Hirebound's pragmas and transaction rules."""
+    """An open SQLite database with Specima's pragmas and transaction rules."""
 
     path: Path
     clock: Clock
@@ -92,7 +92,7 @@ class Database:
         """Run a block inside one write transaction, or a savepoint if nested."""
         connection = self.connection
         outermost = self._depth == 0
-        savepoint = f"hb_sp_{self._depth}"
+        savepoint = f"specima_sp_{self._depth}"
         try:
             connection.execute("BEGIN IMMEDIATE" if outermost else f"SAVEPOINT {savepoint}")
         except sqlite3.Error as exc:

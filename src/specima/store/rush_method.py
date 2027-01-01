@@ -6,52 +6,47 @@ says which methods the premium comes from, and that is what the rota turns on: a
 are rushed more often than the rest is a method whose turnaround is too long for its clients, and
 the premium is what they pay instead of waiting.
 
-Each row is a method with the tests ordered in the window, how many of them were rushed, the rush
-share in basis points, and the premium actually billed: for every rushed test that reached an
-invoice that was not voided, the line's amount less the test's own price. The premium is read off
-the invoice rather than recomputed from the catalog rate, because the rate is a setting and the
-invoice is what the client was charged. The method that earned most from rush comes first.
+Counts follow the order date. Premiums follow the bill, void, correction and line credit
+dates, including when the order belongs to another month.
 """
 
 from typing import Any
 
 from specima.store.base import Database
 from specima.store.reports import day_window
+from specima.store.rush_postings import rush_postings
 
 RUSH_SQL = """
-    WITH activity AS (
-        SELECT ma.method_id AS method_id,1 AS tests,t.rush AS rush_tests,0 AS premium
-        FROM sample_tests t JOIN method_analytes ma ON ma.id=t.method_analyte_id
-        WHERE substr(t.ordered_at,1,10) BETWEEN ? AND ?
-        UNION ALL
-        SELECT ma.method_id,0,0,l.amount_cents-l.units*t.price_cents
-        FROM line_postings l JOIN sample_tests t ON t.id=l.sample_test_id
-        JOIN method_analytes ma ON ma.id=t.method_analyte_id
-        WHERE t.rush=1 AND l.kind='test' AND l.issue_date BETWEEN ? AND ?
-    )
-    SELECT m.code AS method,m.name AS name,sum(a.tests) AS tests,
-           sum(a.rush_tests) AS rush_tests,sum(a.premium) AS premium_cents
-    FROM activity a JOIN methods m ON m.id=a.method_id
+    SELECT m.code AS method, m.name, count(*) AS tests, sum(t.rush) AS rush_tests
+    FROM sample_tests t JOIN method_analytes ma ON ma.id=t.method_analyte_id
+    JOIN methods m ON m.id=ma.method_id
+    WHERE substr(t.ordered_at,1,10) BETWEEN ? AND ?
     GROUP BY m.id
-    ORDER BY premium_cents DESC,m.code
 """
 
 
 def rush_method(database: Database, *, since: str, until: str) -> list[dict[str, Any]]:
     """Per method: the tests, the rushed ones, the rush share, and the premium billed."""
     start, end = day_window(since, until)
+    totals: dict[tuple[str, str], tuple[int, int, int]] = {
+        (row["method"], row["name"]): (row["tests"], row["rush_tests"], 0)
+        for row in database.query_all(RUSH_SQL, (start, end))
+    }
+    for row, premium in rush_postings(database, start, end):
+        if row["method"] and row["rush"]:
+            key = (row["method"], row["method_name"])
+            tests, rushed, earned = totals.get(key, (0, 0, 0))
+            totals[key] = tests, rushed, earned + premium
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(RUSH_SQL, (start, end, start, end)):
-        tests = int(str(row["tests"] or 0))
-        rushed = int(str(row["rush_tests"] or 0))
+    for (method, name), (tests, rushed, earned) in totals.items():
         rows.append(
             {
-                "method": str(row["method"]),
-                "name": str(row["name"]),
+                "method": method,
+                "name": name,
                 "tests": tests,
                 "rush_tests": rushed,
                 "rush_bp": 10_000 * rushed // tests if tests else 0,
-                "premium_cents": int(str(row["premium_cents"] or 0)),
+                "premium_cents": earned,
             }
         )
     return sorted(rows, key=lambda item: (-int(item["premium_cents"]), str(item["method"])))

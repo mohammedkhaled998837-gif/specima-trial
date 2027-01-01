@@ -174,7 +174,7 @@ def test_a_malformed_period_is_refused(runner: CliRunner, tmp_path: Path) -> Non
         "2026-03-31",
     )
     assert bad.exit_code == 2
-    assert "HB-1000" in bad.stderr
+    assert "SP-1000" in bad.stderr
 
 
 def test_a_credit_note_can_be_issued_from_the_cli(runner: CliRunner, tmp_path: Path) -> None:
@@ -485,7 +485,7 @@ def test_a_future_dated_payment_is_refused_at_the_command_line(
         "PAY-1",
     )
     assert refused.exit_code == 2, refused.output
-    assert json.loads(refused.stdout)["error"]["code"] == "HB-1000"
+    assert json.loads(refused.stdout)["error"]["code"] == "SP-1000"
 
 
 def test_a_reminder_can_be_recorded_and_listed(runner: CliRunner, tmp_path: Path) -> None:

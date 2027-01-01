@@ -160,7 +160,7 @@ def test_a_duplicate_analyte_code_is_refused(runner: CliRunner, tmp_path: Path) 
         "mg/L",
     )
     assert again.exit_code == 2
-    assert "HB-1002" in again.stderr
+    assert "SP-1002" in again.stderr
 
 
 def test_a_reporting_limit_below_the_detection_limit_is_refused(
@@ -189,7 +189,7 @@ def test_a_reporting_limit_below_the_detection_limit_is_refused(
         "2500",
     )
     assert bad.exit_code == 2
-    assert "HB-1000" in bad.stderr
+    assert "SP-1000" in bad.stderr
 
 
 def test_the_catalog_lists_its_analytes_and_methods(runner: CliRunner, tmp_path: Path) -> None:

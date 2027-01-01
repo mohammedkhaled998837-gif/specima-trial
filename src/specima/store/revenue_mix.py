@@ -3,7 +3,7 @@
 A laboratory that cannot say which of its methods earns the money cannot decide what to buy an
 instrument for or what to quote next, and a revenue report per client answers the other question.
 Two readings of the same invoice lines: which method the work was, and what kind of charge the
-line was - the test itself, a rush, a surcharge, or a credit.
+line was. A test line includes its rush premium.
 
 Issued lines add their saved amounts on the day of issue. A void subtracts
 the same amounts on the day of cancellation. Drafts have no postings.
@@ -50,9 +50,7 @@ def revenue_by_method(
 ) -> list[dict[str, Any]]:
     """What each method was billed in the window, largest first, with its share of the whole.
 
-    Only lines that name a test carry a method; a rush or a surcharge is billed beside the test
-    and is counted in :func:`revenue_by_kind` instead, so the two reports answer different
-    questions.
+    Test lines include their rush premiums. Separate charges have no method.
     """
     start, end = posting_window(since, until)
     rows = [
@@ -70,7 +68,7 @@ def revenue_by_method(
 
 
 def revenue_by_kind(database: Database, *, since: str, until: str) -> list[dict[str, Any]]:
-    """What each kind of line came to: the tests, the rush, the surcharge, the credit."""
+    """Totals by stored line kind, including rush premiums within test lines."""
     start, end = posting_window(since, until)
     rows = [
         {

@@ -74,7 +74,7 @@ def test_price_entries_validate_their_fields() -> None:
     with pytest.raises(InputError):
         PriceEntry(MTA, -1)
     with pytest.raises(InputError):
-        PriceEntry(MTA, 100, 900)
+        PriceEntry(MTA, 100, 10_001)
     with pytest.raises(InputError):
         PriceEntry(MTA, 100, 0, date(2026, 3, 1), date(2026, 2, 1))
     with pytest.raises(InputError):

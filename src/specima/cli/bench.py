@@ -29,7 +29,9 @@ def test() -> None:
 @click.option(
     "--method-analyte", "method_analyte_id", required=True, help="Identifier of the method analyte."
 )
-@click.option("--rush", is_flag=True, help="Apply the client's rush surcharge.")
+@click.option(
+    "--rush", is_flag=True, help="Apply price set --rush-bp in basis points (5000 is 50%)."
+)
 @click.option("--aliquot", "aliquot_label", default=None, help="Aliquot the bench will use.")
 @command_scope(write=True)
 def test_order(
@@ -65,7 +67,16 @@ def test_order(
             ("aliquot", aliquot_label),
         ]
     )
-    emit_for(ctx, ordered.as_dict(), text=text)
+    payload = ordered.as_dict()
+    if rush and not database.scalar(
+        "SELECT agreed_rush_bp FROM sample_tests WHERE id=?", (ordered.id,)
+    ):
+        payload["warning"] = (
+            "No rush surcharge is in force for this client and test. "
+            "Use price set --rush-bp to set one (5000 basis points is 50%)."
+        )
+        text += "\n" + payload["warning"]
+    emit_for(ctx, payload, text=text)
 
 
 @test.command("list")

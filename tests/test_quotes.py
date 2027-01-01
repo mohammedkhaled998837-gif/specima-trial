@@ -315,9 +315,14 @@ def test_a_line_covering_several_samples_is_not_ordered_on_one(database: Databas
     created = _quote(repository, QuotedItem(METHOD_ANALYTE, 3))
     repository.send_quote(actor="nour", quote_id=created.id)
     repository.accept_quote(actor="nour", quote_id=created.id)
+    for index in range(3):
+        sample = _sample_for(database, CLIENT, f"LOT-{index}")
+        placed = repository.order_quote(actor="desk", quote_id=created.id, sample_id=sample)
+        assert len(placed) == 1
+        assert repository.get_quote(created.id).lines[0].remaining == 2 - index
     sample_id = _sample_for(database, CLIENT, "NW-0009")
-    with pytest.raises(RuleViolation):
-        repository.order_quote(actor="nour", quote_id=created.id, sample_id=sample_id)
+    with pytest.raises(RuleViolation, match="3 agreed, 3 ordered"):
+        repository.order_quote(actor="desk", quote_id=created.id, sample_id=sample_id)
 
 
 def test_a_quote_ordered_and_released_is_invoiced_at_the_quoted_price(database: Database) -> None:

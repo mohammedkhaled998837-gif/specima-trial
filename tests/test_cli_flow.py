@@ -214,7 +214,7 @@ def test_a_failing_control_stops_the_run_through_the_cli(runner: CliRunner, tmp_
     assert json.loads(failed.stdout)["verdict"] == "fail"
     blocked = _run(runner, db_path, "run", "complete", run_id)
     assert blocked.exit_code == 1
-    assert "HB-1100" in blocked.stderr
+    assert "SP-1100" in blocked.stderr
 
 
 def test_ordering_on_an_unknown_sample_is_a_clean_failure(
@@ -224,7 +224,7 @@ def test_ordering_on_an_unknown_sample_is_a_clean_failure(
     _run(runner, db_path, "db", "init")
     missing = _run(runner, db_path, "test", "order", "NOPE", "--method-analyte", METHOD_ANALYTE)
     assert missing.exit_code == 2
-    assert "HB-1001" in missing.stderr
+    assert "SP-1001" in missing.stderr
 
 
 def test_a_started_run_is_aborted_through_the_cli(runner: CliRunner, tmp_path: Path) -> None:
