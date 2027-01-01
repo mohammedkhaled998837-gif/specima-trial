@@ -6,6 +6,19 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [1.4.1] - 2027-01-01
+
+### Fixed
+
+- A control result is judged by the limits in force on the day it was entered. Limits set ahead
+  for next month failed good controls today, or passed bad ones, and a second set of limits
+  counted every earlier control twice. The bench, the run verdict and the chart share one rule.
+- A control on a material with no limits in force yet is refused and names `catalog limits-set`,
+  and `report method-readiness` lists the analyte as unguarded.
+- Dates are accepted only as YYYY-MM-DD. Newer Pythons also read 20261130, and a control
+  material's expiry, control limits or permit limits typed that way were stored as typed and
+  missed by the reports that compare days.
+
 ## [1.4.0] - 2027-01-01
 
 ### Added

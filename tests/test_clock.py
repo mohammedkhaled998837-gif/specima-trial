@@ -74,7 +74,7 @@ def test_format_instant_renders_utc_with_z() -> None:
 
 def test_parse_date_accepts_iso_dates_only() -> None:
     assert parse_date("2026-03-14") == date(2026, 3, 14)
-    for bad in ("", "14/03/2026", "2026-02-30"):
+    for bad in ("", "14/03/2026", "2026-02-30", "20260314", "2026-W11-6"):
         with pytest.raises(InputError):
             parse_date(bad)
 

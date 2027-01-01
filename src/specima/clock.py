@@ -115,9 +115,12 @@ def parse_date(text: str) -> date:
     if not candidate:
         raise InputError("date is empty")
     try:
-        return date.fromisoformat(candidate)
+        day = date.fromisoformat(candidate)
     except ValueError as exc:
         raise InputError("date must be written as YYYY-MM-DD", value=candidate) from exc
+    if day.isoformat() != candidate:  # newer Pythons also read 20260314 and 2026-W11-6
+        raise InputError("date must be written as YYYY-MM-DD", value=candidate)
+    return day
 
 
 def start_of_day(day: date) -> datetime:

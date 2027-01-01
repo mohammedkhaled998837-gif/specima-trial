@@ -7,6 +7,7 @@ beside the catalog because they are created from a method, but they are bench
 consumables rather than something the laboratory offers a client.
 """
 
+from specima.clock import parse_date
 from specima.domain.quantity import parse_decimal, plain
 from specima.errors import DuplicateError, InputError, NotFoundError
 from specima.ids import new_id, validate_id
@@ -30,6 +31,7 @@ class ControlMaterialRepository(CatalogRepository):
             raise DuplicateError(
                 "a control material with this code already exists", code=clean_code
             )
+        expires = parse_date(expiry_on).isoformat()
         material_id = new_id("qcm", clock=self.database.clock)
         self.database.execute(
             """
@@ -42,7 +44,7 @@ class ControlMaterialRepository(CatalogRepository):
                 require_text(lot, "lot"),
                 level,
                 method.id,
-                expiry_on,
+                expires,
                 self.database.now_text(),
             ),
         )
@@ -75,6 +77,7 @@ class ControlMaterialRepository(CatalogRepository):
         clean_sd = parse_decimal(sd)
         if clean_sd <= 0:
             raise InputError("the standard deviation must be positive", sd=plain(clean_sd))
+        starts = parse_date(effective_from).isoformat()
         limit_id = new_id("ctl", clock=self.database.clock)
         self.database.execute(
             """
@@ -89,7 +92,7 @@ class ControlMaterialRepository(CatalogRepository):
                 method_analyte_id,
                 plain(clean_mean),
                 plain(clean_sd),
-                effective_from,
+                starts,
                 self.database.now_text(),
             ),
         )

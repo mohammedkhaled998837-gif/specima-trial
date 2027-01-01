@@ -7,7 +7,7 @@ Registering them is separate work from judging a result against them, which is
 what :mod:`specima.store.compliance` does.
 """
 
-from specima.clock import format_instant
+from specima.clock import format_instant, parse_date
 from specima.domain.quantity import unit_from_text
 from specima.errors import DuplicateError, InputError, NotFoundError, require_found
 from specima.ids import new_id
@@ -99,6 +99,7 @@ def add_permit_limit(
     if comparison in {"min", "range"} and lower is None:
         raise InputError("this limit needs a lower value", comparison=comparison)
     clean_unit = unit_from_text(unit).symbol
+    starts = parse_date(effective_from).isoformat()
     limit_id = new_id("prm", clock=database.clock)
     database.execute(
         """
@@ -115,7 +116,7 @@ def add_permit_limit(
             lower,
             upper,
             clean_unit,
-            effective_from,
+            starts,
             format_instant(database.clock.now()),
         ),
     )

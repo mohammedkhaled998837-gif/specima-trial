@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from specima.domain.qc import ControlPoint, Verdict, evaluate_run
+from specima.store.limits_in_force import LIMITS_OF_RESULT
 
 if TYPE_CHECKING:
     from specima.store.runcontrol import Bench
@@ -48,16 +49,10 @@ def control_points(repository: Bench, run_id: str) -> list[ControlPoint]:
     return [
         ControlPoint(Decimal(row["value"]), Decimal(row["mean_value"]), Decimal(row["sd_value"]))
         for row in repository.database.query_all(
-            """
+            f"""
             SELECT q.value AS value, c.mean_value AS mean_value, c.sd_value AS sd_value
             FROM qc_results q
-            JOIN control_limits c ON c.id = (
-                SELECT x.id FROM control_limits x
-                WHERE x.qc_material_id = q.qc_material_id
-                  AND x.method_analyte_id = q.method_analyte_id
-                ORDER BY x.effective_from DESC, x.created_at DESC
-                LIMIT 1
-            )
+            JOIN control_limits c ON c.id = {LIMITS_OF_RESULT}
             WHERE q.run_id = ?
             ORDER BY q.entered_at, q.id
             """,

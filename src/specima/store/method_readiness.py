@@ -28,6 +28,7 @@ READINESS_SQL = """
     LEFT JOIN method_analytes ma ON ma.method_id = m.id
     LEFT JOIN (
         SELECT DISTINCT method_analyte_id FROM control_limits
+        WHERE substr(effective_from, 1, 10) <= ?
     ) cl ON cl.method_analyte_id = ma.id
     GROUP BY m.id
     ORDER BY m.code
@@ -37,7 +38,7 @@ READINESS_SQL = """
 def method_readiness(database: Database) -> list[dict[str, Any]]:
     """Per method: the analytes, the instrument, the guarded analytes and the unpriced ones."""
     rows: list[dict[str, Any]] = []
-    for row in database.query_all(READINESS_SQL, ()):
+    for row in database.query_all(READINESS_SQL, (database.now_text()[:10],)):
         analytes = int(str(row["analytes"] or 0))
         guarded = int(str(row["guarded"] or 0))
         unpriced = int(str(row["unpriced"] or 0))

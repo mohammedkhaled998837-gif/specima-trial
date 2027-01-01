@@ -12,6 +12,7 @@ import io
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from specima.clock import parse_date
 from specima.domain.balance import Balance
 from specima.errors import InputError
 from specima.store.base import Database
@@ -144,7 +145,7 @@ def invoice_rows(
         parameters.append(client.id)
     if since is not None:
         clauses.append("i.issue_date >= ?")
-        parameters.append(since[:10])
+        parameters.append(parse_date(since[:10]).isoformat())
     where = "" if not clauses else " WHERE " + " AND ".join(clauses)
     rows = database.query_all(
         f"""

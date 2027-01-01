@@ -24,6 +24,7 @@ from specima.ids import new_id
 from specima.store.audit import AuditLog
 from specima.store.base import Database
 from specima.store.calibration import require_calibrated
+from specima.store.limits_in_force import LIMITS_OF_RESULT
 from specima.store.run_verdict import run_verdict
 from specima.store.samples import SampleRepository
 from specima.store.validation import require_text
@@ -145,17 +146,21 @@ def record_control(
     if run.status not in {"running"}:
         raise StateError("controls are recorded on a running run", state=run.status)
     _require_control_of_run(repository, run, qc_material_id, method_analyte_id)
+    today = repository.database.now_text()[:10]
     limits = repository.database.query_one(
         """
         SELECT mean_value, sd_value FROM control_limits
         WHERE qc_material_id = ? AND method_analyte_id = ?
-        ORDER BY effective_from DESC LIMIT 1
+          AND substr(effective_from, 1, 10) <= ?
+        ORDER BY effective_from DESC, created_at DESC LIMIT 1
         """,
-        (qc_material_id, method_analyte_id),
+        (qc_material_id, method_analyte_id, today),
     )
     if limits is None:
         raise NotFoundError(
-            "no control limits are defined for this material",
+            "no control limits are in force for this material today; "
+            "set them with `specima catalog limits-set --from DAY`",
+            on=today,
             qc_material_id=qc_material_id,
             method_analyte_id=method_analyte_id,
         )
@@ -169,12 +174,10 @@ def record_control(
             Decimal(row["sd_value"]),
         )
         for row in repository.database.query_all(
-            """
+            f"""
             SELECT q.value AS value, c.mean_value AS mean_value, c.sd_value AS sd_value
             FROM qc_results q
-            JOIN control_limits c
-              ON c.qc_material_id = q.qc_material_id
-             AND c.method_analyte_id = q.method_analyte_id
+            JOIN control_limits c ON c.id = {LIMITS_OF_RESULT}
             WHERE q.qc_material_id = ? AND q.method_analyte_id = ?
             ORDER BY q.entered_at, q.id
             """,

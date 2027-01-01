@@ -14,12 +14,13 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from specima.store.base import Database
+from specima.store.limits_in_force import LIMITS_OF_RESULT
 from specima.store.reports import day_window
 
 WARN_BP = 200
 FAIL_BP = 300
 
-CHART_SQL = """
+CHART_SQL = f"""
     SELECT q.entered_at AS at,
            qc.code AS material,
            qc.level AS level,
@@ -34,14 +35,7 @@ CHART_SQL = """
     JOIN method_analytes ma ON ma.id = q.method_analyte_id
     JOIN methods m ON m.id = ma.method_id
     JOIN analytes a ON a.id = ma.analyte_id
-    JOIN control_limits c ON c.id = (
-        SELECT x.id FROM control_limits x
-        WHERE x.qc_material_id = q.qc_material_id
-          AND x.method_analyte_id = q.method_analyte_id
-          AND substr(x.effective_from, 1, 10) <= substr(q.entered_at, 1, 10)
-        ORDER BY x.effective_from DESC, x.created_at DESC
-        LIMIT 1
-    )
+    JOIN control_limits c ON c.id = {LIMITS_OF_RESULT}
     WHERE substr(q.entered_at, 1, 10) BETWEEN ? AND ?
       AND (? IS NULL OR qc.code = ?)
       AND (? IS NULL OR a.code = ?)
